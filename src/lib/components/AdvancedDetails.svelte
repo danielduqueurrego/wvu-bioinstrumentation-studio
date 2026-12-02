@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformContext } from '$lib/platform';
   import { formatClock } from '$lib/recording-status';
   import { recordingTimingDetails } from '$lib/recording-result';
   import type { FirmwareCompatibility } from '$lib/board-controls';
@@ -20,7 +21,7 @@
     firmwareCompatibility: FirmwareCompatibility;
     firmwareWorkflow: FirmwareWorkflowStatus;
     firmwareEnvironment: FirmwareEnvironment;
-    arduinoToolsState: 'preparing' | 'ready' | 'failed';
+    arduinoToolsState: 'preparing' | 'ready' | 'failed' | 'unavailable';
     arduinoToolsDetail: string;
     boardScanLastCompleted: string;
     boardScanError: string;
@@ -41,6 +42,9 @@
     lastPlotError
   }: Props = $props();
 
+  const platform = platformContext();
+  // The raw OS error code: a Windows error number, or an errno elsewhere.
+  const osErrorLabel = $derived($platform.os === 'windows' ? 'Windows error' : 'System error');
   const yesNoUnknown = (value: boolean | undefined | null) => value === true ? 'yes' : value === false ? 'no' : 'unknown';
   const diagnostics = $derived(session.connection_diagnostics);
   const lastRestore = $derived(firmwareWorkflow.last_restore);
@@ -65,7 +69,7 @@
     {/if}
     {#if diagnostics?.firmware_build}<p>Firmware build: {diagnostics.firmware_build}</p>{/if}
     {#if diagnostics?.firmware_board_id}<p>Board ID: {diagnostics.firmware_board_id}</p>{/if}
-    <p>Arduino tools: {firmwareEnvironment.cli_version ?? (arduinoToolsState === 'preparing' ? 'preparing' : 'not available')}</p>
+    <p>Arduino tools: {firmwareEnvironment.cli_version ?? (arduinoToolsState === 'preparing' ? 'preparing' : arduinoToolsState === 'unavailable' ? 'not included in this version' : 'not available')}</p>
     {#if firmwareEnvironment.problem}<p>Arduino tools problem: {firmwareEnvironment.problem}</p>{/if}
     {#if arduinoToolsDetail}<p>Arduino tools detail: {arduinoToolsDetail}</p>{/if}
     <p>Last board refresh: {boardScanLastCompleted || 'not yet completed'}</p>
@@ -77,7 +81,7 @@
       <p>Capture failure stage: {diagnostics.terminal_error_stage}</p>
       <p>Capture failure type: {diagnostics.terminal_error_classification}</p>
       <p>I/O error kind: {diagnostics.terminal_error_kind}</p>
-      <p>Windows error: {diagnostics.terminal_error_raw_os_error ?? 'none'}</p>
+      <p>{osErrorLabel}: {diagnostics.terminal_error_raw_os_error ?? 'none'}</p>
       <p>Capture error detail: {diagnostics.terminal_error_detail}</p>
       <p>Capture failure elapsed: {diagnostics.terminal_error_elapsed_ms} ms</p>
       <p>Port still listed: {yesNoUnknown(diagnostics.selected_port_present_after_error)}</p>

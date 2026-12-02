@@ -1,7 +1,9 @@
 pub mod acquisition;
+pub mod app_dirs;
 pub mod app_log;
 pub mod arduino_cli;
 pub mod arduino_runtime;
+pub mod board_scan;
 pub mod calibration;
 pub mod firmware_workflow;
 pub mod profiles;
@@ -230,12 +232,69 @@ async fn list_boards(cli_path: Option<String>) -> Result<Vec<arduino_cli::BoardI
     let cli_path = cli_path.filter(|_| cfg!(debug_assertions));
     tauri::async_runtime::spawn_blocking(move || {
         let override_path = cli_path.as_deref().map(PathBuf::from);
-        let cli = arduino_cli::ArduinoCli::discover(override_path.as_deref())
-            .map_err(|error| error.to_string())?;
-        cli.boards().map_err(|error| error.to_string())
+        connected_boards(override_path.as_deref())
     })
     .await
     .map_err(|error| format!("board discovery task failed: {error}"))?
+}
+
+/// The UNO R4 WiFi boards connected now, as Arduino CLI reports them.
+#[cfg(not(target_os = "macos"))]
+fn connected_boards(
+    cli_override: Option<&std::path::Path>,
+) -> Result<Vec<arduino_cli::BoardInfo>, String> {
+    let cli = arduino_cli::ArduinoCli::discover(cli_override).map_err(|error| error.to_string())?;
+    cli.boards().map_err(|error| error.to_string())
+}
+
+/// The UNO R4 WiFi boards connected now, from the USB serial-port list: the
+/// macOS version includes no Arduino tools.
+#[cfg(target_os = "macos")]
+fn connected_boards(
+    _cli_override: Option<&std::path::Path>,
+) -> Result<Vec<arduino_cli::BoardInfo>, String> {
+    board_scan::usb_boards()
+        .map_err(|error| format!("The list of connected boards could not be read: {error}"))
+}
+
+/// The system, and whether this version includes the Arduino tools that
+/// Restore WVU Firmware and Repair Arduino tools need (the Mac version does
+/// not). `src/lib/platform.ts` mirrors it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+struct PlatformInfo {
+    os: &'static str,
+    firmware_tools_available: bool,
+}
+
+const PLATFORM_INFO: PlatformInfo = PlatformInfo {
+    os: if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    },
+    firmware_tools_available: !cfg!(target_os = "macos"),
+};
+
+/// The page reads this once at startup. The first call is logged as
+/// `FRONTEND_READY`: the page loaded and reached the backend (the macOS
+/// build job waits for that line).
+#[tauri::command]
+fn get_platform_info() -> PlatformInfo {
+    static READY: std::sync::Once = std::sync::Once::new();
+    READY.call_once(|| {
+        app_log::record(
+            "INFO",
+            &format!(
+                "FRONTEND_READY version={} os={} arch={}",
+                env!("CARGO_PKG_VERSION"),
+                PLATFORM_INFO.os,
+                std::env::consts::ARCH
+            ),
+        );
+    });
+    PLATFORM_INFO
 }
 
 /// Tool preparation and repair reject with `ArduinoToolsFailure` (title,
@@ -244,6 +303,9 @@ async fn list_boards(cli_path: Option<String>) -> Result<Vec<arduino_cli::BoardI
 async fn prepare_arduino_runtime(
     app: tauri::AppHandle,
 ) -> Result<arduino_runtime::RuntimeStatus, arduino_runtime::ArduinoToolsFailure> {
+    if cfg!(target_os = "macos") {
+        return Err(arduino_runtime::ArduinoToolsFailure::not_included());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let status = arduino_runtime::prepare_runtime(&app).map_err(|error| {
             app_log::record(
@@ -278,6 +340,9 @@ async fn repair_arduino_runtime(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<arduino_runtime::RuntimeStatus, arduino_runtime::ArduinoToolsFailure> {
+    if cfg!(target_os = "macos") {
+        return Err(arduino_runtime::ArduinoToolsFailure::not_included());
+    }
     let session = state.session.clone();
     tauri::async_runtime::spawn_blocking(move || repair_tools(&app, &session))
         .await
@@ -375,9 +440,24 @@ fn open_explorer_selecting(file: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+/// `open -R <file>`: Finder shows the file selected in its folder.
+#[cfg(target_os = "macos")]
+fn open_explorer_selecting(file: &std::path::Path) -> Result<(), String> {
+    let mut child = std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(file)
+        .spawn()
+        .map_err(|error| format!("Finder could not be opened: {error}"))?;
+    // `open` hands the request to Finder and exits; it is only collected.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn open_explorer_selecting(_file: &std::path::Path) -> Result<(), String> {
-    Err("Show in folder is available only on Windows.".into())
+    Err("Show in folder is not available on this system.".into())
 }
 
 /// Browser-side chart failures must never influence the acquisition controller.
@@ -1021,26 +1101,9 @@ fn start_hardware_recording(
         ));
     }
     app_log::record("INFO", "BOARD_DISCOVERY_BEGIN");
-    let cli = arduino_cli::ArduinoCli::discover(None).map_err(|error| {
-        StartRecordingFailure::new(
-            "BOARD_DISCOVERY",
-            "arduino_tools",
-            "Arduino tools need attention. Select Repair Arduino tools, then try again.",
-            error,
-        )
-    })?;
     // This is the only board scan for a Start; its serial number is reused as
     // recording provenance.
-    let board = cli
-        .boards()
-        .map_err(|error| {
-            StartRecordingFailure::new(
-                "BOARD_DISCOVERY",
-                "board_scan",
-                "The Arduino could not be confirmed. Reconnect it, then click Refresh Board.",
-                error,
-            )
-        })?
+    let board = start_board_scan()?
         .into_iter()
         .find(|board| board.port.eq_ignore_ascii_case(&port))
         .ok_or_else(|| {
@@ -1084,6 +1147,40 @@ fn start_hardware_recording(
         .map_err(StartRecordingFailure::session_start)
 }
 
+/// Start's board scan, with Start's failure categories.
+#[cfg(not(target_os = "macos"))]
+fn start_board_scan() -> Result<Vec<arduino_cli::BoardInfo>, StartRecordingFailure> {
+    let cli = arduino_cli::ArduinoCli::discover(None).map_err(|error| {
+        StartRecordingFailure::new(
+            "BOARD_DISCOVERY",
+            "arduino_tools",
+            "Arduino tools need attention. Select Repair Arduino tools, then try again.",
+            error,
+        )
+    })?;
+    cli.boards().map_err(|error| {
+        StartRecordingFailure::new(
+            "BOARD_DISCOVERY",
+            "board_scan",
+            "The Arduino could not be confirmed. Reconnect it, then click Refresh Board.",
+            error,
+        )
+    })
+}
+
+/// Start's board scan on macOS, from the USB serial-port list.
+#[cfg(target_os = "macos")]
+fn start_board_scan() -> Result<Vec<arduino_cli::BoardInfo>, StartRecordingFailure> {
+    board_scan::usb_boards().map_err(|error| {
+        StartRecordingFailure::new(
+            "BOARD_DISCOVERY",
+            "board_scan",
+            "The Arduino could not be confirmed. Reconnect it, then click Refresh Board.",
+            error,
+        )
+    })
+}
+
 /// Retry connection: a fresh protocol handshake on a discovered UNO R4 WiFi.
 /// It never resets the board at 1200 bps and never uploads firmware.
 #[tauri::command]
@@ -1108,10 +1205,7 @@ fn retry_connection(
     let _lease = session
         .claim_serial(SerialOwner::Retry)
         .map_err(|error| error.to_string())?;
-    let cli = arduino_cli::ArduinoCli::discover(None).map_err(|error| error.to_string())?;
-    let board = cli
-        .boards()
-        .map_err(|error| error.to_string())?
+    let board = connected_boards(None)?
         .into_iter()
         .find(|board| board.port.eq_ignore_ascii_case(port))
         .ok_or_else(|| {
@@ -1309,7 +1403,7 @@ pub fn run() {
     let profiles = profiles::ProfileStore::default();
     let calibrations = calibration::CalibrationStore::default();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             session,
@@ -1319,6 +1413,7 @@ pub fn run() {
             closing: Arc::new(AtomicU8::new(CLOSE_IDLE)),
         })
         .invoke_handler(tauri::generate_handler![
+            get_platform_info,
             prepare_arduino_runtime,
             repair_arduino_runtime,
             get_project_folder,
@@ -1369,13 +1464,20 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 handle_close_request(window, api);
             }
-        })
-        .run(tauri::generate_context!())
-        .unwrap_or_else(|error| {
-            app_log::record_startup_failure(&error.to_string());
-            eprintln!("WVU Bioinstrumentation Studio failed to start: {error}");
-            show_startup_failure_dialog(&error.to_string());
         });
+    #[cfg(target_os = "macos")]
+    let result = builder
+        .menu(macos_app::menu)
+        .on_menu_event(macos_app::on_menu_event)
+        .build(tauri::generate_context!())
+        .map(|app| app.run(macos_app::on_run_event));
+    #[cfg(not(target_os = "macos"))]
+    let result = builder.run(tauri::generate_context!());
+    result.unwrap_or_else(|error| {
+        app_log::record_startup_failure(&error.to_string());
+        eprintln!("WVU Bioinstrumentation Studio failed to start: {error}");
+        show_startup_failure_dialog(&error.to_string());
+    });
 }
 
 #[cfg(windows)]
@@ -1407,8 +1509,132 @@ fn show_startup_failure_dialog(error: &str) {
     }
 }
 
-#[cfg(not(windows))]
+/// The macOS form of the startup-failure message: a critical alert through
+/// `osascript`. The texts are passed as arguments, never as script source.
+#[cfg(target_os = "macos")]
+fn show_startup_failure_dialog(error: &str) {
+    let message = format!(
+        "{error}\n\nA diagnostic entry was written to ~/Library/Logs/WVU Bioinstrumentation Studio/application.log."
+    );
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "display alert (item 1 of argv) message (item 2 of argv) as critical",
+            "-e",
+            "end run",
+            "WVU Bioinstrumentation Studio could not start.",
+        ])
+        .arg(message)
+        .status();
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn show_startup_failure_dialog(_error: &str) {}
+
+/// The macOS menu bar and quit handling.
+///
+/// Tauri's default macOS menu has the standard Quit item, which ends the
+/// application without the close policy. This menu's Quit (⌘Q) closes the
+/// main window instead, so a recording is stopped and saved first exactly as
+/// when the window's close button is clicked (`handle_close_request`). The
+/// Edit menu keeps ⌘C, ⌘V and the other editing shortcuts working in the page.
+#[cfg(target_os = "macos")]
+mod macos_app {
+    use super::{close_decision, AppState, CloseDecision};
+    use std::sync::atomic::Ordering;
+    use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::{AppHandle, Manager, RunEvent};
+
+    const QUIT: &str = "quit";
+    const MAIN_WINDOW: &str = "main";
+
+    pub fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+        let quit = MenuItem::with_id(
+            app,
+            QUIT,
+            "Quit WVU Bioinstrumentation Studio",
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?;
+        let application = Submenu::with_items(
+            app,
+            "WVU Bioinstrumentation Studio",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, None, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::hide_others(app, None)?,
+                &PredefinedMenuItem::show_all(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &quit,
+            ],
+        )?;
+        let edit = Submenu::with_items(
+            app,
+            "Edit",
+            true,
+            &[
+                &PredefinedMenuItem::undo(app, None)?,
+                &PredefinedMenuItem::redo(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::cut(app, None)?,
+                &PredefinedMenuItem::copy(app, None)?,
+                &PredefinedMenuItem::paste(app, None)?,
+                &PredefinedMenuItem::select_all(app, None)?,
+            ],
+        )?;
+        let window = Submenu::with_items(
+            app,
+            "Window",
+            true,
+            &[
+                &PredefinedMenuItem::minimize(app, None)?,
+                &PredefinedMenuItem::maximize(app, None)?,
+            ],
+        )?;
+        Menu::with_items(app, &[&application, &edit, &window])
+    }
+
+    /// Quit asks the main window to close, which applies the close policy.
+    pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+        let id: &str = event.id().as_ref();
+        if id != QUIT {
+            return;
+        }
+        match app.get_webview_window(MAIN_WINDOW) {
+            Some(window) => {
+                let _ = window.close();
+            }
+            None => app.exit(0),
+        }
+    }
+
+    /// Quit from the Dock or at logout asks to exit without closing the
+    /// window first. While the close policy would not allow closing, the exit
+    /// is prevented and the window is asked to close instead; once the
+    /// recording is saved the window closes and the next request exits.
+    pub fn on_run_event(app: &AppHandle, event: RunEvent) {
+        let RunEvent::ExitRequested { code: None, api, .. } = event else {
+            return;
+        };
+        let state = app.state::<AppState>();
+        let decision = close_decision(
+            state.firmware.has_active_job(),
+            state.closing.load(Ordering::Acquire),
+            matches!(state.session.recording_active(), Ok(true)),
+        );
+        if decision == CloseDecision::Allow {
+            return;
+        }
+        api.prevent_exit();
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+            let _ = window.close();
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

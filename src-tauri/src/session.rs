@@ -341,15 +341,18 @@ impl Default for CaptureTiming {
     }
 }
 
-/// Keeps Windows from idle-sleeping while a recording worker runs, from
+/// Keeps the computer from idle-sleeping while a recording worker runs, from
 /// Connecting until finalization ends. A sleeping host stops sending PINGs,
 /// so the firmware watchdog would end the recording as a fault. Creating the
 /// request may fail (for example under restrictive policy); that is logged
 /// and never blocks recording. The request is cleared and its handle closed
-/// on drop, on every exit path.
+/// on drop, on every exit path. Windows: a system-required power request.
+/// macOS: the equivalent IOKit assertion (`pmset -g assertions` lists it).
 struct KeepAwakeGuard {
     #[cfg(windows)]
     request: Option<windows_sys::Win32::Foundation::HANDLE>,
+    #[cfg(target_os = "macos")]
+    assertion: Option<u32>,
 }
 
 #[cfg(windows)]
@@ -425,7 +428,130 @@ impl Drop for KeepAwakeGuard {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+impl KeepAwakeGuard {
+    fn acquire(reason: &str) -> Self {
+        match macos_power::prevent_idle_sleep(reason) {
+            Ok(assertion) => {
+                crate::app_log::record("INFO", "KEEP_AWAKE_ACTIVE");
+                Self {
+                    assertion: Some(assertion),
+                }
+            }
+            Err(detail) => {
+                crate::app_log::record(
+                    "WARN",
+                    &format!("KEEP_AWAKE_UNAVAILABLE stage=create detail={detail}"),
+                );
+                Self { assertion: None }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for KeepAwakeGuard {
+    fn drop(&mut self) {
+        if let Some(assertion) = self.assertion.take() {
+            macos_power::release(assertion);
+            crate::app_log::record("INFO", "KEEP_AWAKE_RELEASED");
+        }
+    }
+}
+
+/// The IOKit power assertion behind `KeepAwakeGuard` on macOS: it prevents
+/// idle system sleep while the display may still sleep, like Windows'
+/// `PowerRequestSystemRequired`. Declared directly against the system
+/// frameworks, which every macOS has.
+#[cfg(target_os = "macos")]
+mod macos_power {
+    use std::ffi::{c_char, c_void, CString};
+
+    type CFStringRef = *const c_void;
+    const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const IOPM_ASSERTION_LEVEL_ON: u32 = 255;
+    const IO_RETURN_SUCCESS: i32 = 0;
+    const PREVENT_USER_IDLE_SYSTEM_SLEEP: &str = "PreventUserIdleSystemSleep";
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(
+            allocator: *const c_void,
+            text: *const c_char,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFRelease(object: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPMAssertionCreateWithName(
+            assertion_type: CFStringRef,
+            level: u32,
+            name: CFStringRef,
+            assertion: *mut u32,
+        ) -> i32;
+        fn IOPMAssertionRelease(assertion: u32) -> i32;
+    }
+
+    /// An owned CFString, released on drop.
+    struct CfString(CFStringRef);
+
+    impl CfString {
+        fn new(text: &str) -> Result<Self, String> {
+            let text = CString::new(text).map_err(|error| error.to_string())?;
+            // SAFETY: `text` is NUL-terminated UTF-8 that outlives the call;
+            // CoreFoundation copies it into the new string.
+            let string = unsafe {
+                CFStringCreateWithCString(
+                    std::ptr::null(),
+                    text.as_ptr(),
+                    CF_STRING_ENCODING_UTF8,
+                )
+            };
+            if string.is_null() {
+                Err("CFStringCreateWithCString failed".into())
+            } else {
+                Ok(Self(string))
+            }
+        }
+    }
+
+    impl Drop for CfString {
+        fn drop(&mut self) {
+            // SAFETY: the string was created by `new`, is owned here, and is
+            // released exactly once.
+            unsafe { CFRelease(self.0) }
+        }
+    }
+
+    /// Creates the assertion and returns its ID.
+    pub fn prevent_idle_sleep(reason: &str) -> Result<u32, String> {
+        let kind = CfString::new(PREVENT_USER_IDLE_SYSTEM_SLEEP)?;
+        let name = CfString::new(reason)?;
+        let mut assertion = 0u32;
+        // SAFETY: both strings are valid for the call and `assertion` is a
+        // valid out pointer; IOKit retains what it keeps.
+        let result = unsafe {
+            IOPMAssertionCreateWithName(kind.0, IOPM_ASSERTION_LEVEL_ON, name.0, &mut assertion)
+        };
+        if result == IO_RETURN_SUCCESS {
+            Ok(assertion)
+        } else {
+            Err(format!("IOPMAssertionCreateWithName returned {result:#x}"))
+        }
+    }
+
+    pub fn release(assertion: u32) {
+        // SAFETY: `assertion` was created by `prevent_idle_sleep` and is
+        // released exactly once, by the guard that owns it.
+        unsafe {
+            IOPMAssertionRelease(assertion);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 impl KeepAwakeGuard {
     fn acquire(_reason: &str) -> Self {
         Self {}
@@ -4486,6 +4612,15 @@ fn tooling_provenance(simulator: bool, board_serial: Option<String>) -> ToolingP
     if simulator {
         return ToolingProvenance::not_applicable();
     }
+    if cfg!(target_os = "macos") {
+        // The Mac version includes no Arduino tools; the firmware on the
+        // board was installed from a Windows computer.
+        return ToolingProvenance {
+            arduino_cli_version: "not included".into(),
+            uno_r4_core_version: "not included".into(),
+            board_serial,
+        };
+    }
     let versions = provenance_tool_versions(
         crate::arduino_cli::known_tool_versions(),
         crate::arduino_runtime::active_runtime(),
@@ -7454,6 +7589,24 @@ mod tests {
                 "01".repeat(FIRMWARE_ERROR_DETAIL_MAX_EXTRA_BYTES)
             ))
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keep_awake_holds_a_power_assertion_until_dropped() {
+        let reason = "WVU Bioinstrumentation Studio keep-awake test";
+        let listed = || {
+            let output = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .unwrap_or_else(|error| panic!("pmset did not run: {error}"));
+            String::from_utf8_lossy(&output.stdout).contains(reason)
+        };
+        let guard = KeepAwakeGuard::acquire(reason);
+        assert!(guard.assertion.is_some());
+        assert!(listed(), "the assertion is listed while the guard is held");
+        drop(guard);
+        assert!(!listed(), "the assertion is released with the guard");
     }
 
     #[test]

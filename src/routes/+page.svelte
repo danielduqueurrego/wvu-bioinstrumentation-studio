@@ -100,6 +100,8 @@
     type SimulatorStartRequest
   } from '$lib/recording-start';
   import { effectiveRecordingFolder, relativeOutputFolderError } from '$lib/project-folder';
+  import { platformText, setPlatformContext, WINDOWS_PLATFORM, type PlatformInfo } from '$lib/platform';
+  import { writable } from 'svelte/store';
   import {
     DEFAULT_PLOT_TIME_WINDOW_SECONDS,
     MAX_RENDERED_DISPLAY_POINTS,
@@ -202,9 +204,20 @@
   let startInFlight = false;
   let displayedSummaryPath = '';
   let startReadiness: RecordingStartReadiness = { canStart: false };
+  // The system, read once at startup (`get_platform_info`); Windows until
+  // then. Shared with the components below through a context.
+  let platform: PlatformInfo = WINDOWS_PLATFORM;
+  const platformStore = writable<PlatformInfo>(WINDOWS_PLATFORM);
+  setPlatformContext(platformStore);
+  $: platformStore.set(platform);
+  // False in the Mac version, which includes no Arduino tools: boards are
+  // restored on a Windows computer and verified here.
+  $: restoreAvailable = platform.firmware_tools_available;
+  $: platformWords = platformText(platform.os);
   // Preparing until the first check finishes; Needs attention (with the
-  // problem text and Repair Arduino tools) if preparation or the check fails.
-  let arduinoToolsState: 'preparing' | 'ready' | 'failed' = 'preparing';
+  // problem text and Repair Arduino tools) if preparation or the check fails;
+  // Unavailable in a version that includes no tools (the Mac version).
+  let arduinoToolsState: 'preparing' | 'ready' | 'failed' | 'unavailable' = 'preparing';
   let arduinoToolsProblem = '';
   let arduinoToolsDetail = '';
   // False when the tools are missing or damaged: only a reinstall helps.
@@ -415,7 +428,8 @@
     connectionFailureCategory: selectedPort
       && session.connection_diagnostics?.selected_port?.toUpperCase() === selectedPort.toUpperCase()
       ? session.connection_diagnostics.failure_category
-      : undefined
+      : undefined,
+    restoreAvailable
   });
   $: boardFirmwareMismatch = boardPanelStatus.state === 'older_firmware'
     ? 'older' as const
@@ -478,7 +492,7 @@
   // Recovery is Retry connection, then Verify Firmware, then Restore WVU
   // Firmware (which handles the native-USB double reset).
   $: canRetryHandshake = recoveryActions.canRetryHandshake;
-  $: effectiveOutputFolder = effectiveRecordingFolder(projectFolder, outputDirectory);
+  $: effectiveOutputFolder = effectiveRecordingFolder(projectFolder, outputDirectory, platformWords.pathSeparator);
   // The storage projection comes from the backend (`estimate_recording_storage`),
   // the same BMEG + CSV sizes the storage guard uses. Display units do not
   // change it, so they are left out of the request. A finished recording
@@ -528,7 +542,8 @@
     adcReferenceError: adcReferenceError || undefined,
     mpxvSupplyError: hasMpxvChannel ? mpxvSupplyError || undefined : undefined,
     projectFolder,
-    outputFolderError
+    outputFolderError,
+    restoreAvailable
   });
   $: barChecklist = !isActive && !startInFlight && !canStart ? readinessItems : undefined;
   // The checklist already names a failing setup item; the sentence is kept
@@ -565,7 +580,8 @@
       checking: boardScanInFlight || verifyInFlight
     },
     storageShortfall,
-    catalogNotice: catalogNoticeText
+    catalogNotice: catalogNoticeText,
+    restoreAvailable
   });
   // Whether a banner action can run now. The function is rebuilt whenever
   // anything it reads changes, so the buttons follow every dependency.
@@ -1475,7 +1491,7 @@
   async function revealRecordingFile(path: string) {
     try {
       await invoke('reveal_recording_file', { path });
-      statusMessage = 'File Explorer opened with the file selected.';
+      statusMessage = `${platformWords.fileManager} opened with the file selected.`;
     } catch (error) {
       statusMessage = `The file could not be shown in its folder. ${formatCommandError(error)}`;
     }
@@ -1530,6 +1546,14 @@
         projectFolderNotice = settings.notice ?? '';
       } catch (error) {
         statusMessage = `Project folder needs attention: ${String(error)}`;
+      }
+      platform = await invoke<PlatformInfo>('get_platform_info').catch(() => WINDOWS_PLATFORM);
+      if (!platform.firmware_tools_available) {
+        // The Mac version includes no Arduino tools; boards are found in the
+        // system's USB list, and recording needs no tools.
+        arduinoToolsState = 'unavailable';
+        await refreshBoards('startup');
+        return;
       }
       await prepareArduinoTools();
       if (arduinoToolsState === 'ready') {
@@ -1638,6 +1662,7 @@
           toolsState={arduinoToolsState}
           toolsProblem={arduinoToolsProblem}
           toolsRepairable={arduinoToolsRepairable}
+          {restoreAvailable}
           toolsWarningShown={problem?.id !== 'tools:failed'}
           canRepairTools={canRepairArduinoTools}
           lastOperation={lastFirmwareOp}

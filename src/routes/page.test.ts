@@ -115,6 +115,7 @@ function installBackend() {
   generalListDelay = 0;
   firmwareStatus = { compatibility: 'unknown', job: null, verified_port: null };
   backend.handlers = {
+    get_platform_info: () => ({ os: 'windows', firmware_tools_available: true }),
     get_project_folder: () => ({ project_folder: 'C:\\BMEG 420L', available: true, notice: null }),
     prepare_arduino_runtime: () => ({ ready: true, cli_version: '1.6.0', core_version: '1.6.0', message: '' }),
     firmware_environment: () => ({ ready: true, expected_fqbn: 'arduino:renesas_uno:unor4wifi', boards: [] }),
@@ -944,7 +945,9 @@ describe('Acquisition page: board checks, Start feedback, and the recording layo
     backend.handlers.list_boards = () => [{ ...board, port: 'COM9', usb_pid: 0x1002 }];
     backend.handlers.verify_wvu_reference_firmware = () => { throw new Error('the board must not be verified now'); };
     firmwareStatus = { compatibility: 'verification_failed', job: null, last_restore: finished, last_failure: failure, verified_port: null };
-    for (let round = 0; round < 40 && !backend.calls.some((call) => call.command === 'list_boards' && round > 0); round += 1) await settle(50);
+    // Wait for the board refresh after the job (the startup scan was the first), however slow the machine.
+    const boardScans = () => backend.calls.filter((call) => call.command === 'list_boards').length;
+    for (let round = 0; round < 40 && boardScans() < 2; round += 1) await settle(50);
     await settle(50);
     expect(backend.calls.filter((call) => call.command === 'list_boards').length).toBeGreaterThan(1);
     expect(backend.calls.some((call) => call.command === 'verify_wvu_reference_firmware')).toBe(false);
@@ -954,7 +957,8 @@ describe('Acquisition page: board checks, Start feedback, and the recording layo
     // Recovery stays available.
     expect(buttonNamed('Restore WVU Firmware')?.disabled).toBe(false);
     expect(buttonNamed('Verify Firmware')?.disabled).toBe(false);
-  });
+    // The wait above includes a 750 ms firmware poll; a slow runner needs more than the default 5 s.
+  }, 15_000);
 
   it('keeps Restore available when a failed Repair kept the Arduino tools already in use', async () => {
     backend.handlers.list_boards = () => [board];
@@ -1364,5 +1368,50 @@ describe('Acquisition page: an LED-sequenced pulse-ox recording', () => {
     // Display only: no acquisition command, and the recording keeps running.
     expect(backend.calls.filter((call) => ACQUISITION_COMMANDS.includes(call.command))).toEqual([]);
     expect(buttonNamed('Stop recording')).toBeDefined();
+  });
+});
+
+describe('Acquisition page in the Mac version, which includes no Arduino tools', () => {
+  const macBoard = { ...board, port: '/dev/cu.usbmodem1101' };
+
+  beforeEach(() => {
+    backend.handlers.get_platform_info = () => ({ os: 'macos', firmware_tools_available: false });
+    backend.handlers.get_project_folder = () => ({ project_folder: '/Users/student/Documents/BMEG 420L', available: true, notice: null });
+  });
+
+  it('finds the board without preparing Arduino tools, and verifies a board restored elsewhere', async () => {
+    withBoard(true);
+    backend.handlers.list_boards = () => [macBoard];
+    await renderPage();
+    const commands = backend.calls.map((call) => call.command);
+    expect(commands).not.toContain('prepare_arduino_runtime');
+    expect(commands).not.toContain('firmware_environment');
+    expect(backend.calls).toContainEqual({ command: 'verify_wvu_reference_firmware', args: { port: '/dev/cu.usbmodem1101' } });
+    expect(document.querySelector('[data-testid="board-state"]')?.textContent).toContain('Ready on /dev/cu.usbmodem1101');
+    expect(document.body.textContent).not.toMatch(/Arduino tools need attention/);
+    expect(buttonNamed('Restore WVU Firmware')).toBeUndefined();
+    expect(buttonNamed('Repair Arduino tools')).toBeUndefined();
+  });
+
+  it('sends a board without the WVU firmware to a Windows computer and offers Verify', async () => {
+    withBoard(false);
+    backend.handlers.list_boards = () => [macBoard];
+    await renderPage();
+    expect(document.querySelector('[data-testid="board-state"]')?.textContent).toContain('No WVU firmware');
+    expect(buttonNamed('Restore WVU Firmware')).toBeUndefined();
+    document.querySelector<HTMLInputElement>('input[value="hardware"]')?.click();
+    await settle();
+    expect(document.querySelector('[data-problem]')?.textContent).toContain('Restore the WVU firmware on a Windows computer');
+    expect(document.querySelector('#message-action-button')?.textContent?.trim()).toBe('Verify Firmware');
+  });
+
+  it('previews the recording folder with the Mac’s separator', async () => {
+    await renderPage();
+    const output = document.querySelector<HTMLInputElement>('#output-folder-input');
+    if (!output) throw new Error('Output folder input not found');
+    output.value = 'Lab6\\Trial1';
+    output.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(document.body.textContent).toContain('/Users/student/Documents/BMEG 420L/Lab6/Trial1');
   });
 });

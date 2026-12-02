@@ -43,9 +43,18 @@ export function relativeOutputFolderError(outputFolder: string): string | undefi
   return undefined;
 }
 
-export function effectiveRecordingFolder(projectFolder: string, outputFolder: string): string {
+/**
+ * The folder a recording will be saved in, for the preview. `separator` is
+ * the system's (`platformText().pathSeparator`). Windows shows the Output
+ * folder as typed. Elsewhere `\` and `/` both separate folders, as in Rust,
+ * and the folders are shown with the system's separator.
+ */
+export function effectiveRecordingFolder(projectFolder: string, outputFolder: string, separator = '\\'): string {
   const root = projectFolder.replace(/[\\/]+$/, '');
   if (!root) return '';
   const relative = outputFolder.trim();
-  return relative ? `${root}\\${relative}` : root;
+  const shown = separator === '\\'
+    ? relative
+    : relative.split(/[\\/]+/).filter((part) => part !== '' && part !== '.').join(separator);
+  return shown ? `${root}${separator}${shown}` : root;
 }

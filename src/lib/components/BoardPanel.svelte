@@ -16,7 +16,12 @@
     selectedPort: string;
     status: BoardStatus;
     controls: { canSelectBoard: boolean; canRefreshBoards: boolean; canVerifyFirmware: boolean; canRestoreFirmware: boolean };
-    toolsState: 'preparing' | 'ready' | 'failed';
+    /**
+     * False in a version without Restore WVU Firmware and Repair Arduino
+     * tools (the Mac version): neither button is shown.
+     */
+    restoreAvailable?: boolean;
+    toolsState: 'preparing' | 'ready' | 'failed' | 'unavailable';
     toolsProblem: string;
     toolsRepairable: boolean;
     /**
@@ -42,6 +47,7 @@
     selectedPort = $bindable(),
     status,
     controls,
+    restoreAvailable = true,
     toolsState,
     toolsProblem,
     toolsRepairable,
@@ -107,14 +113,18 @@
     {#if !primaryIsVerify}
       <button type="button" id="verify-firmware-button" onclick={onVerify} disabled={!controls.canVerifyFirmware}>Verify Firmware</button>
     {/if}
-    {#if primary !== 'restore'}
+    {#if restoreAvailable && primary !== 'restore'}
       <button type="button" onclick={onRestore} disabled={!controls.canRestoreFirmware}>Restore WVU Firmware</button>
     {/if}
-    {#if toolsState === 'failed' && toolsRepairable && primary !== 'repair_tools'}
+    {#if restoreAvailable && toolsState === 'failed' && toolsRepairable && primary !== 'repair_tools'}
       <button type="button" onclick={onRepairTools} disabled={!canRepairTools}>Repair Arduino tools</button>
     {/if}
   </div>
-  <p class="help">Verify only reads from the board. Restore replaces the Arduino sketch with the WVU firmware and asks first.</p>
+  {#if restoreAvailable}
+    <p class="help">Verify only reads from the board. Restore replaces the Arduino sketch with the WVU firmware and asks first.</p>
+  {:else}
+    <p class="help">Verify only reads from the board. This version cannot install firmware: restore the WVU firmware on a Windows computer with WVU Bioinstrumentation Studio, then verify it here.</p>
+  {/if}
 
   {#if toolsState === 'failed' && toolsWarningShown}<p class="tools-warning"><strong>Arduino tools need attention.</strong> {toolsProblem}</p>{/if}
 

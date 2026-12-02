@@ -33,9 +33,9 @@ use std::{
 
 const APPLICATION_PORT_TIMEOUT: Duration = Duration::from_secs(15);
 const APPLICATION_PORT_POLL: Duration = Duration::from_millis(300);
-const ARDUINO_USB_VID: u16 = 0x2341;
-const NATIVE_USB_PID: u16 = 0x006d;
-const ESP32_BRIDGE_PID: u16 = 0x1002;
+pub(crate) const ARDUINO_USB_VID: u16 = 0x2341;
+pub(crate) const NATIVE_USB_PID: u16 = 0x006d;
+pub(crate) const ESP32_BRIDGE_PID: u16 = 0x1002;
 const NATIVE_USB_MANUAL_RESET_TIMEOUT: Duration = Duration::from_secs(90);
 const RETAINED_FIRMWARE_JOB_LOGS: usize = 30;
 
@@ -425,6 +425,9 @@ impl FirmwareWorkflow {
         &self,
         request: RestoreReferenceRequest,
     ) -> Result<FirmwareJobStatus, FirmwareFailure> {
+        if cfg!(target_os = "macos") {
+            return Err(restore_unavailable_on_this_system());
+        }
         if !request.confirmation {
             return Err(FirmwareFailure::new(
                 FirmwareErrorCategory::ConfirmationRequired,
@@ -1029,7 +1032,9 @@ impl FirmwareWorkflow {
     }
 }
 
-/// The UNO R4 WiFi boards Arduino CLI reports now, after checking `port`.
+/// The UNO R4 WiFi boards connected now, after checking `port`: as Arduino
+/// CLI reports them, or on macOS (no Arduino tools) from the USB serial-port
+/// list.
 fn detected_boards(port: &str, stage: FirmwareJobStage) -> Result<Vec<BoardInfo>, FirmwareFailure> {
     if port.trim().is_empty() || port.contains('\0') {
         return Err(FirmwareFailure::new(
@@ -1039,9 +1044,37 @@ fn detected_boards(port: &str, stage: FirmwareJobStage) -> Result<Vec<BoardInfo>
             "empty or NUL-containing port",
         ));
     }
-    required_cli(stage)?
-        .boards()
-        .map_err(|error| cli_failure(stage, FirmwareErrorCategory::BoardNotFound, error))
+    #[cfg(target_os = "macos")]
+    {
+        crate::board_scan::usb_boards().map_err(|error| {
+            FirmwareFailure::new(
+                FirmwareErrorCategory::BoardNotFound,
+                stage,
+                "The list of connected boards could not be read.",
+                error.to_string(),
+            )
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        required_cli(stage)?
+            .boards()
+            .map_err(|error| cli_failure(stage, FirmwareErrorCategory::BoardNotFound, error))
+    }
+}
+
+/// Restore WVU Firmware on a system whose version of the app includes no
+/// Arduino tools (macOS): refused before anything is touched.
+fn restore_unavailable_on_this_system() -> FirmwareFailure {
+    FirmwareFailure::new(
+        FirmwareErrorCategory::ArduinoCliMissing,
+        FirmwareJobStage::Preparing,
+        "The Mac version of WVU Bioinstrumentation Studio cannot install firmware on the board.",
+        "this version includes no Arduino tools",
+    )
+    .with_recommended_action(
+        "Restore the WVU firmware on a Windows computer with WVU Bioinstrumentation Studio, then select Verify Firmware here.",
+    )
 }
 
 fn board_on_port(
@@ -1349,10 +1382,9 @@ fn job_directory(job_id: u64) -> PathBuf {
 }
 
 fn default_log_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    crate::app_dirs::local_data_base()
         .unwrap_or_else(|| PathBuf::from("firmware_workspace_data"))
-        .join("WVU Bioinstrumentation Studio")
+        .join(crate::app_dirs::APP_DATA_FOLDER)
         .join("firmware")
         .join("logs")
 }

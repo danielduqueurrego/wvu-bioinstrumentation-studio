@@ -76,10 +76,17 @@ export type ChecklistInput = {
   mpxvSupplyError?: string;
   projectFolder: string;
   outputFolderError?: string;
+  /**
+   * False in a version without Restore WVU Firmware (the Mac version): the
+   * Firmware item names verifying, after a restore on a Windows computer.
+   * Defaults to true.
+   */
+  restoreAvailable?: boolean;
 };
 
 export function readinessChecklist(input: ChecklistInput): ChecklistItem[] {
   const hardware = input.source === 'hardware';
+  const restore = input.restoreAvailable !== false;
   const board: ChecklistItem = !hardware
     ? { id: 'board', label: 'Board', status: 'skip', detail: 'not needed for Simulator' }
     : input.selectedPort
@@ -93,10 +100,10 @@ export function readinessChecklist(input: ChecklistInput): ChecklistItem[] {
       : input.firmwareReady
         ? { id: 'firmware', label: 'Firmware', status: 'ok', detail: 'ready' }
         : input.firmwareMismatch === 'older'
-          ? { id: 'firmware', label: 'Firmware', status: 'fail', detail: 'restore the WVU firmware', target: 'verify-firmware' }
+          ? { id: 'firmware', label: 'Firmware', status: 'fail', detail: restore ? 'restore the WVU firmware' : 'restore on a Windows computer, then verify', target: 'verify-firmware' }
           : input.firmwareMismatch === 'newer'
-            ? { id: 'firmware', label: 'Firmware', status: 'fail', detail: 'update this app or restore', target: 'verify-firmware' }
-            : { id: 'firmware', label: 'Firmware', status: 'fail', detail: 'verify or restore', target: 'verify-firmware' };
+            ? { id: 'firmware', label: 'Firmware', status: 'fail', detail: restore ? 'update this app or restore' : 'update this app', target: 'verify-firmware' }
+            : { id: 'firmware', label: 'Firmware', status: 'fail', detail: restore ? 'verify or restore' : 'verify the firmware', target: 'verify-firmware' };
 
   let lab: ChecklistItem;
   if (!input.labName) lab = { id: 'lab', label: 'Lab', status: 'fail', detail: 'choose a lab', target: 'lab-select' };

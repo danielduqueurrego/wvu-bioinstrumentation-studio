@@ -15,7 +15,6 @@ use std::{
 /// rotate, and one rename would overwrite the segment the other just made.
 static LOG_WRITE: Mutex<()> = Mutex::new(());
 
-const APP_DATA_FOLDER: &str = "WVU Bioinstrumentation Studio";
 const LOG_FILE: &str = "application.log";
 const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 const RETAINED_LOG_FILES: usize = 5;
@@ -27,12 +26,7 @@ fn log_path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    std::env::var_os("LOCALAPPDATA").map(|root| {
-        PathBuf::from(root)
-            .join(APP_DATA_FOLDER)
-            .join("logs")
-            .join(LOG_FILE)
-    })
+    crate::app_dirs::log_dir().map(|folder| folder.join(LOG_FILE))
 }
 
 /// Recording diagnostics must never interfere with acquisition.  Log-write failures

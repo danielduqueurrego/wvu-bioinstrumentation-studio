@@ -175,6 +175,18 @@ impl ArduinoToolsFailure {
         )
     }
 
+    /// The Mac version includes no Arduino tools (they are needed only to
+    /// install firmware), so there is nothing to prepare or repair.
+    pub fn not_included() -> Self {
+        Self::new(
+            "Arduino tools not included",
+            "The Mac version of WVU Bioinstrumentation Studio does not include the Arduino tools, which are needed only to install firmware on a board.",
+            "Restore the WVU firmware on a Windows computer with WVU Bioinstrumentation Studio. Recordings work without the tools.",
+            "this version includes no Arduino tools",
+            false,
+        )
+    }
+
     /// Another operation (for example a recording or a firmware restore) is
     /// using the Arduino tools, so a repair cannot replace them now.
     pub fn busy(message: &str) -> Self {

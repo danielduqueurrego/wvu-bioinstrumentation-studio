@@ -2654,10 +2654,9 @@ fn next_revision_version(
 
 impl Default for ProfileStore {
     fn default() -> Self {
-        let root = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
+        let root = crate::app_dirs::local_data_base()
             .unwrap_or_else(std::env::temp_dir)
-            .join("WVU Bioinstrumentation Studio")
+            .join(crate::app_dirs::APP_DATA_FOLDER)
             .join("profiles");
         match Self::with_root(root.clone()) {
             Ok(store) => store,

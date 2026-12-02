@@ -7,11 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 const SETTINGS_FILE: &str = "project-folder.json";
-const APP_DATA_FOLDER: &str = "WVU Bioinstrumentation Studio";
 /// Longest accepted Output folder, so a recording path stays well inside the
 /// classic 260-character Windows limit that Excel and Explorer still use.
 pub const MAX_OUTPUT_FOLDER_CHARS: usize = 160;
@@ -54,11 +53,13 @@ pub struct RecordingDestination {
 const DEFAULT_PROJECT_FOLDER_NAME: &str = "BMEG 420L";
 
 /// The default Project folder of earlier versions:
-/// `%USERPROFILE%\Documents\BMEG 420L`.
+/// `%USERPROFILE%\Documents\BMEG 420L` (on macOS, `~/Documents/BMEG 420L`).
 fn legacy_default_project_folder() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    #[cfg(target_os = "macos")]
+    let home = crate::app_dirs::home_dir();
+    #[cfg(not(target_os = "macos"))]
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    home.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
         .join("Documents")
         .join(DEFAULT_PROJECT_FOLDER_NAME)
 }
@@ -130,7 +131,12 @@ fn known_documents_folder() -> Option<PathBuf> {
     path.filter(|path| path.is_absolute())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn known_documents_folder() -> Option<PathBuf> {
+    crate::app_dirs::documents_dir()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn known_documents_folder() -> Option<PathBuf> {
     None
 }
@@ -142,6 +148,7 @@ fn known_documents_folder() -> Option<PathBuf> {
 #[cfg(windows)]
 fn is_on_fixed_local_volume(path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
+    use std::path::Component;
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
     const DRIVE_FIXED: u32 = 3;
     const DRIVE_RAMDISK: u32 = 6;
@@ -161,17 +168,23 @@ fn is_on_fixed_local_volume(path: &Path) -> bool {
     matches!(kind, DRIVE_FIXED | DRIVE_RAMDISK)
 }
 
-#[cfg(not(windows))]
+/// macOS mounts USB drives, SD cards, disk images and network shares under
+/// `/Volumes`; the startup disk's folders (`/Users/...`) are not there.
+#[cfg(target_os = "macos")]
+fn is_on_fixed_local_volume(path: &Path) -> bool {
+    !path.starts_with("/Volumes")
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn is_on_fixed_local_volume(_path: &Path) -> bool {
     true
 }
 
 fn settings_path() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    crate::app_dirs::local_data_base()
         // The same last-resort location as earlier versions.
         .unwrap_or_else(legacy_default_project_folder)
-        .join(APP_DATA_FOLDER)
+        .join(crate::app_dirs::APP_DATA_FOLDER)
         .join(SETTINGS_FILE)
 }
 
@@ -531,35 +544,35 @@ pub fn checked_relative_output_folder(value: &str) -> Result<String, String> {
             "Output folder must be {MAX_OUTPUT_FOLDER_CHARS} characters or fewer"
         ));
     }
-    let path = Path::new(value);
-    if path.is_absolute()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return Err("Output folder must stay inside the selected Project folder".into());
+    // Parsed explicitly rather than with `Path`, so every system reads a
+    // student's text the same way Windows does: `\` and `/` both separate
+    // folders, and a rooted path, a drive prefix ("C:\x", "C:x", "a:b") or
+    // `..` leaves the Project folder.
+    const OUTSIDE: &str = "Output folder must stay inside the selected Project folder";
+    let mut characters = value.chars();
+    let drive_prefix = matches!(
+        (characters.next(), characters.next()),
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic()
+    );
+    if drive_prefix || value.starts_with(['\\', '/']) {
+        return Err(OUTSIDE.into());
     }
-    let components = path
-        .components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            Component::CurDir => None,
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let mut components = Vec::new();
+    for segment in value.split(['\\', '/']) {
+        match segment {
+            "" | "." => {}
+            ".." => return Err(OUTSIDE.into()),
+            _ => components.push(segment),
+        }
+    }
     if let Some(error) = components
         .iter()
         .find_map(|segment| output_segment_error(segment))
     {
         return Err(error);
     }
-    if components.is_empty() {
-        return Ok(String::new());
-    }
-    Ok(components.join("\\"))
+    // The system's own separator, so the folders nest on every system.
+    Ok(components.join(std::path::MAIN_SEPARATOR_STR))
 }
 
 fn ensure_writable(path: &Path) -> Result<(), String> {
@@ -817,13 +830,36 @@ mod tests {
 
     #[test]
     fn output_folder_is_relative_and_can_be_nested() {
+        let nested = format!("Participant01{}Trial03", std::path::MAIN_SEPARATOR);
         assert_eq!(checked_relative_output_folder("").unwrap(), "");
-        assert_eq!(
-            checked_relative_output_folder("Participant01\\Trial03").unwrap(),
-            "Participant01\\Trial03"
-        );
-        assert!(checked_relative_output_folder("C:\\recordings").is_err());
-        assert!(checked_relative_output_folder("..\\outside").is_err());
+        assert_eq!(checked_relative_output_folder(".").unwrap(), "");
+        // Either separator, on every system; the result uses the system's own.
+        for typed in [
+            "Participant01\\Trial03",
+            "Participant01/Trial03",
+            "Participant01\\\\.\\Trial03\\",
+            "./Participant01//Trial03/",
+        ] {
+            assert_eq!(checked_relative_output_folder(typed).unwrap(), nested, "{typed:?}");
+        }
+        for outside in [
+            "C:\\recordings",
+            "C:",
+            "\\recordings",
+            "/recordings",
+            "\\\\server\\share",
+            "//server/share",
+            "..\\outside",
+            "../outside",
+            "Trial/../..",
+            "Run*\\..",
+        ] {
+            assert_eq!(
+                checked_relative_output_folder(outside).unwrap_err(),
+                "Output folder must stay inside the selected Project folder",
+                "{outside:?}"
+            );
+        }
     }
 
     #[test]
@@ -878,6 +914,10 @@ mod tests {
         assert!(destination
             .effective_folder
             .starts_with(&destination.project_folder));
+        // Two nested folders, not one folder named "Lab6\Trial1".
+        assert!(destination
+            .effective_folder
+            .ends_with(Path::new("Lab6").join("Trial1")));
     }
 
     #[test]

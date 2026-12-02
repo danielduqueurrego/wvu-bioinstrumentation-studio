@@ -1090,9 +1090,29 @@ pub fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(windows))]
     {
-        std::fs::hard_link(from, to)?;
-        std::fs::remove_file(from)
+        match std::fs::hard_link(from, to) {
+            Ok(()) => std::fs::remove_file(from),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(error),
+            // exFAT and FAT USB drives and some network volumes have no hard
+            // links.
+            Err(_) => move_by_claiming_name(from, to),
+        }
     }
+}
+
+/// `move_without_replacing` where hard links are unavailable: claims the
+/// final name with an empty file (`create_new`, so an existing file is never
+/// touched), then renames over that placeholder. If the rename fails, the
+/// placeholder is removed again and the source is left as it was.
+#[cfg(any(not(windows), test))]
+fn move_by_claiming_name(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    std::fs::rename(from, to).inspect_err(|_| {
+        let _ = std::fs::remove_file(to);
+    })
 }
 
 pub fn write_csv(path: &Path, samples: &[RawSample]) -> Result<(), RecordingError> {
@@ -1735,6 +1755,33 @@ mod tests {
         move_without_replacing(&finished, &destination).unwrap_or_else(|e| panic!("{e}"));
         assert!(destination.is_file());
         assert!(!finished.exists());
+    }
+
+    #[test]
+    fn move_without_hard_links_never_replaces_an_existing_file() {
+        // The path macOS takes on exFAT/FAT drives, which have no hard links.
+        let dir = tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let finished = dir.path().join("mine.bmeg.part");
+        let destination = dir.path().join("final.bmeg");
+        std::fs::write(&finished, b"raw samples").unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(&destination, b"kept").unwrap_or_else(|e| panic!("{e}"));
+        let error = move_by_claiming_name(&finished, &destination)
+            .err()
+            .unwrap_or_else(|| panic!("an existing file was replaced"));
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&destination).unwrap_or_default(), b"kept");
+        assert_eq!(std::fs::read(&finished).unwrap_or_default(), b"raw samples");
+
+        std::fs::remove_file(&destination).unwrap_or_else(|e| panic!("{e}"));
+        move_by_claiming_name(&finished, &destination).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(std::fs::read(&destination).unwrap_or_default(), b"raw samples");
+        assert!(!finished.exists());
+
+        // A failed rename leaves no empty placeholder under the final name.
+        let missing = dir.path().join("missing.bmeg.part");
+        let unclaimed = dir.path().join("unclaimed.bmeg");
+        assert!(move_by_claiming_name(&missing, &unclaimed).is_err());
+        assert!(!unclaimed.exists());
     }
 
     fn ecg_with_protocol_minimum(minor: u8) -> ProfileSnapshot {

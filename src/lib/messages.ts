@@ -561,8 +561,16 @@ export type ProblemInput = {
   fault: FaultInput;
   /** `SessionStatus.storage_warning` while a recording runs. */
   storageWarning?: string | null;
-  /** `category` is `ArduinoToolsFailure.category`, when the failure has one. */
-  arduinoTools: { state: 'preparing' | 'ready' | 'failed'; problem: string; repairable: boolean; category?: string };
+  /**
+   * `category` is `ArduinoToolsFailure.category`, when the failure has one.
+   * `unavailable`: this version includes no Arduino tools (the Mac version).
+   */
+  arduinoTools: { state: 'preparing' | 'ready' | 'failed' | 'unavailable'; problem: string; repairable: boolean; category?: string };
+  /**
+   * False in a version without Restore WVU Firmware and Repair Arduino tools
+   * (the Mac version; see `withoutFirmwareTools`). Defaults to true.
+   */
+  restoreAvailable?: boolean;
   projectFolderNotice?: string;
   board: {
     source: 'hardware' | 'simulator';
@@ -592,6 +600,51 @@ export type ProblemInput = {
  * Simulator recordings do not need) stay in the Board card instead.
  */
 export function problemBanner(input: ProblemInput): ProblemBanner | undefined {
+  const banner = problemBannerWithRestore(input);
+  return input.restoreAvailable === false ? withoutFirmwareTools(banner) : banner;
+}
+
+/** Where a student without Restore WVU Firmware (the Mac version) restores a board. */
+const RESTORE_PLACE = 'on a Windows computer';
+
+/**
+ * Names where to restore in every "restore the WVU firmware" instruction,
+ * for a version without Restore WVU Firmware (the Mac version), whose
+ * students restore boards on a Windows computer with this app.
+ */
+export function restoreElsewhere(text: string): string {
+  return text.replace(
+    /\b([Rr]estore) the (WVU )?firmware( again)?(?! on a Windows computer)/g,
+    `$1 the $2firmware$3 ${RESTORE_PLACE}`
+  );
+}
+
+/** Instead of Repair Arduino tools in a version that includes no tools. */
+const TOOLS_NOT_INCLUDED_SENTENCE = `This version does not include the Arduino tools. Restore the WVU firmware ${RESTORE_PLACE}, then verify it here.`;
+
+/**
+ * A banner for a version without Restore WVU Firmware and Repair Arduino
+ * tools (the Mac version). Restore becomes Verify Firmware, which proves the
+ * board once it was restored on a Windows computer; Repair is not offered;
+ * and the sentence says where to restore.
+ */
+export function withoutFirmwareTools(banner: ProblemBanner | undefined): ProblemBanner | undefined {
+  if (!banner) return undefined;
+  if (banner.nextAction === 'repair_arduino_tools') {
+    return { id: banner.id, severity: banner.severity, headline: banner.headline, sentence: TOOLS_NOT_INCLUDED_SENTENCE };
+  }
+  const nextAction = banner.nextAction === 'restore_firmware' ? 'verify_firmware' : banner.nextAction;
+  const secondary = banner.secondary
+    && !['restore_firmware', 'repair_arduino_tools', nextAction].includes(banner.secondary.action)
+    ? banner.secondary
+    : undefined;
+  const adapted: ProblemBanner = { ...banner, sentence: restoreElsewhere(banner.sentence), nextAction, secondary };
+  if (!adapted.nextAction) delete adapted.nextAction;
+  if (!adapted.secondary) delete adapted.secondary;
+  return adapted;
+}
+
+function problemBannerWithRestore(input: ProblemInput): ProblemBanner | undefined {
   if (input.sessionState === 'Faulted' && faultConcernsSource(input.fault)) return faultBanner(input.fault);
   if (input.active && input.storageWarning?.trim()) {
     return {

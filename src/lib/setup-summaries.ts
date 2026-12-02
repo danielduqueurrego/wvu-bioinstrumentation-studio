@@ -11,7 +11,8 @@ export type BoardSummaryInput = {
   firmwareReady: boolean;
   compatibility: string;
   firmwareJobActive: boolean;
-  toolsState: 'preparing' | 'ready' | 'failed';
+  /** `unavailable`: this version includes no Arduino tools (the Mac version). */
+  toolsState: 'preparing' | 'ready' | 'failed' | 'unavailable';
 };
 
 export function boardSummary(input: BoardSummaryInput): string {

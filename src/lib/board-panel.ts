@@ -8,7 +8,7 @@
  * not read the firmware status at all). This module only picks which action
  * is the prominent one.
  */
-import { firmwareFailureMessage, NO_FIRMWARE_FAILURES, wvuFirmwareMismatch, type NextAction } from './messages';
+import { firmwareFailureMessage, NO_FIRMWARE_FAILURES, restoreElsewhere, wvuFirmwareMismatch, type NextAction } from './messages';
 import type { FirmwareFailure, FirmwareJob, FirmwareWorkflowStatus } from './session-types';
 
 export type BoardState =
@@ -64,6 +64,11 @@ export type BoardStatusInput = {
    * out of date.
    */
   connectionFailureCategory?: string | null;
+  /**
+   * False in a version without Restore WVU Firmware and Repair Arduino tools
+   * (the Mac version). Defaults to true.
+   */
+  restoreAvailable?: boolean;
 };
 
 const CLOSE_OTHER_APPS = 'Close Arduino IDE, Serial Monitor, or Arduino Cloud Agent';
@@ -77,6 +82,17 @@ const ACTION_FOR_NEXT: Partial<Record<NextAction, BoardAction>> = {
 };
 
 export function boardStatus(input: BoardStatusInput): BoardStatus {
+  const status = boardStatusWithRestore(input);
+  if (input.restoreAvailable !== false) return status;
+  // The Mac version: the board is restored on a Windows computer, then
+  // Verify Firmware proves it here.
+  const action = status.action === 'restore' || status.action === 'repair_tools' ? 'verify' : status.action;
+  const adapted: BoardStatus = { ...status, hint: restoreElsewhere(status.hint), action };
+  if (!adapted.action) delete adapted.action;
+  return adapted;
+}
+
+function boardStatusWithRestore(input: BoardStatusInput): BoardStatus {
   const port = input.selectedPort;
   if (input.firmwareJobActive || input.compatibility === 'upload_in_progress') {
     return { state: 'restoring', label: 'Restoring firmware…', tone: 'busy', hint: 'The WVU firmware is being restored. Follow the steps in the restore window.' };
