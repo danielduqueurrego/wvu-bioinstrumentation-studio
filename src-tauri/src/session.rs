@@ -8740,8 +8740,7 @@ mod tests {
         use serialport::SerialPort;
         thread::spawn(move || {
             let started = Instant::now();
-            let mut board =
-                SimulatorIo::new(&profile, duration).unwrap_or_else(|e| panic!("{e}"));
+            let mut board = SimulatorIo::new(&profile, duration).unwrap_or_else(|e| panic!("{e}"));
             board_end
                 .set_timeout(Duration::from_millis(1))
                 .unwrap_or_else(|e| panic!("{e}"));
@@ -8801,7 +8800,9 @@ mod tests {
             simulator_request(&profile, duration, dir.path()),
         );
         keep_running.store(false, Ordering::Release);
-        board.join().unwrap_or_else(|_| panic!("the board thread panicked"));
+        board
+            .join()
+            .unwrap_or_else(|_| panic!("the board thread panicked"));
         result.unwrap_or_else(|e| panic!("{e}"));
 
         let summary = last_summary(&session);
@@ -8846,7 +8847,9 @@ mod tests {
             &mut host_end,
             simulator_request(&profile, duration, dir.path()),
         );
-        board.join().unwrap_or_else(|_| panic!("the board thread panicked"));
+        board
+            .join()
+            .unwrap_or_else(|_| panic!("the board thread panicked"));
         assert!(result.is_err(), "a vanished board must end the recording");
         session
             .finish_worker_error(&result)
