@@ -8726,6 +8726,141 @@ mod tests {
         fs::read_to_string(path).unwrap_or_default().lines().count() as u64
     }
 
+    /// Connects the simulated board to the master end of a pseudo-terminal
+    /// pair until `keep_running` is false or `board_lifetime` has passed,
+    /// then closes that end, as unplugging the board does.
+    #[cfg(unix)]
+    fn pump_simulated_board(
+        mut board_end: serialport::TTYPort,
+        profile: ProfileSnapshot,
+        duration: RecordingDuration,
+        keep_running: Arc<AtomicBool>,
+        board_lifetime: Duration,
+    ) -> thread::JoinHandle<()> {
+        use serialport::SerialPort;
+        thread::spawn(move || {
+            let started = Instant::now();
+            let mut board =
+                SimulatorIo::new(&profile, duration).unwrap_or_else(|e| panic!("{e}"));
+            board_end
+                .set_timeout(Duration::from_millis(1))
+                .unwrap_or_else(|e| panic!("{e}"));
+            let mut buffer = [0u8; 512];
+            while keep_running.load(Ordering::Acquire) && started.elapsed() < board_lifetime {
+                // Everything the board has ready goes to the host...
+                loop {
+                    match board.read(&mut buffer) {
+                        Ok(count) => board_end
+                            .write_all(&buffer[..count])
+                            .unwrap_or_else(|e| panic!("{e}")),
+                        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => break,
+                        Err(error) => panic!("{error}"),
+                    }
+                }
+                // ...and whatever the host sent goes to the board.
+                match board_end.read(&mut buffer) {
+                    Ok(count) => board
+                        .write_all(&buffer[..count])
+                        .unwrap_or_else(|e| panic!("{e}")),
+                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        })
+    }
+
+    /// The capture loop over a Unix pseudo-terminal pair instead of an
+    /// in-memory transport: every byte goes through the kernel's terminal
+    /// driver, with its read timeouts and partial reads, as with a USB serial
+    /// port on macOS. (Opening a USB port, its baud rate and DTR/RTS lines
+    /// are proven only with a board.)
+    #[cfg(unix)]
+    #[test]
+    fn a_timed_recording_runs_over_a_terminal_device() {
+        use serialport::SerialPort;
+        let dir = tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let session = SessionController::default();
+        let profile = default_general_profile().unwrap_or_else(|e| panic!("{e}"));
+        let duration = RecordingDuration::Timed { seconds: 1 };
+        begin_simulated_session(&session, &profile, duration.clone());
+        let (board_end, mut host_end) =
+            serialport::TTYPort::pair().unwrap_or_else(|e| panic!("{e}"));
+        host_end
+            .set_timeout(ACTIVE_SERIAL_IO_TIMEOUT)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let keep_running = Arc::new(AtomicBool::new(true));
+        let board = pump_simulated_board(
+            board_end,
+            profile.clone(),
+            duration.clone(),
+            Arc::clone(&keep_running),
+            Duration::from_secs(60),
+        );
+        let result = session.capture_transport(
+            &mut host_end,
+            simulator_request(&profile, duration, dir.path()),
+        );
+        keep_running.store(false, Ordering::Release);
+        board.join().unwrap_or_else(|_| panic!("the board thread panicked"));
+        result.unwrap_or_else(|e| panic!("{e}"));
+
+        let summary = last_summary(&session);
+        assert!(
+            (900..=1_000).contains(&summary.samples),
+            "{} records",
+            summary.samples
+        );
+        assert_eq!(summary.stop_reason, StopReason::TimedComplete);
+        assert_eq!(summary.integrity.crc_failures, 0);
+        assert_eq!(summary.integrity.invalid_frames, 0);
+        assert_eq!(summary.integrity.missing_sample_sequences, 0);
+        assert_eq!(bmeg_record_count(&summary.bmeg_path), summary.samples);
+        assert_eq!(csv_line_count(&summary.csv_path), summary.samples + 1);
+    }
+
+    /// The board end of the terminal pair disappears mid-recording, as when
+    /// the board is unplugged: the recording faults and what was recorded
+    /// is saved.
+    #[cfg(unix)]
+    #[test]
+    fn a_board_that_disappears_from_a_terminal_device_ends_the_recording_saved() {
+        use serialport::SerialPort;
+        let dir = tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let session = SessionController::default();
+        let profile = default_general_profile().unwrap_or_else(|e| panic!("{e}"));
+        let duration = RecordingDuration::Timed { seconds: 30 };
+        begin_simulated_session(&session, &profile, duration.clone());
+        let (board_end, mut host_end) =
+            serialport::TTYPort::pair().unwrap_or_else(|e| panic!("{e}"));
+        host_end
+            .set_timeout(ACTIVE_SERIAL_IO_TIMEOUT)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let board = pump_simulated_board(
+            board_end,
+            profile.clone(),
+            duration.clone(),
+            Arc::new(AtomicBool::new(true)),
+            Duration::from_millis(1_500),
+        );
+        let result = session.capture_transport(
+            &mut host_end,
+            simulator_request(&profile, duration, dir.path()),
+        );
+        board.join().unwrap_or_else(|_| panic!("the board thread panicked"));
+        assert!(result.is_err(), "a vanished board must end the recording");
+        session
+            .finish_worker_error(&result)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            session.status().unwrap_or_else(|e| panic!("{e}")).state,
+            SessionState::Faulted
+        );
+        let summary = last_summary(&session);
+        assert!(summary.samples > 0);
+        assert_eq!(bmeg_record_count(&summary.bmeg_path), summary.samples);
+        assert_eq!(csv_line_count(&summary.csv_path), summary.samples + 1);
+    }
+
     fn wait_for_state(session: &SessionController, state: SessionState) -> SessionStatus {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
