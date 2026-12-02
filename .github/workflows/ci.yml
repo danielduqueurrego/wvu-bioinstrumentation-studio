@@ -89,3 +89,42 @@ jobs:
       - name: Rust clippy
         shell: pwsh
         run: cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets --locked -- -D warnings
+
+  # The macOS build. src-tauri/tauri.macos.conf.json bundles no Arduino
+  # runtime, so this job needs no placeholder archive: a Tauri resource error
+  # here means that platform file is not being applied. Formatting does not
+  # depend on the platform and is checked in the Windows job only. The release
+  # metadata scripts check the Windows packaging and also stay there.
+  verify-macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Svelte check
+        run: npm run check
+      # Also needed by the Rust steps: Tauri embeds the built frontend.
+      - name: Build production frontend
+        run: npm run build
+      - name: Frontend tests
+        run: npm test
+      - name: Rust check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Rust clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings

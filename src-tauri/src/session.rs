@@ -7465,10 +7465,14 @@ mod tests {
     #[test]
     fn transient_windows_ping_timeout_with_current_samples_is_deferred() {
         let now = Instant::now();
-        let failure = SerialTerminalFailure::new(
-            SerialFailureStage::PingWrite,
-            std::io::Error::from_raw_os_error(121),
-        );
+        // Windows reports a timed-out CDC write as ERROR_SEM_TIMEOUT (121),
+        // which std maps to TimedOut. OS error 121 means something else on
+        // other systems, which report the timeout as TimedOut directly.
+        #[cfg(windows)]
+        let timeout = std::io::Error::from_raw_os_error(121);
+        #[cfg(not(windows))]
+        let timeout = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        let failure = SerialTerminalFailure::new(SerialFailureStage::PingWrite, timeout);
         assert_eq!(failure.error.kind(), std::io::ErrorKind::TimedOut);
         assert!(may_defer_ping_failure(
             &failure,

@@ -14,8 +14,20 @@ const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
     shortDescription?: string;
     longDescription?: string;
     licenseFile?: string;
+    targets?: string | string[];
     resources?: string[];
     windows?: { wix?: { upgradeCode?: string }; nsis?: { installMode?: string; template?: string } };
+  };
+};
+
+// Tauri merges tauri.macos.conf.json over tauri.conf.json (JSON Merge Patch:
+// an array replaces the whole array) when it builds for macOS.
+const macosConfigPath = resolve(dirname(configPath), 'tauri.macos.conf.json');
+const macosConfig = JSON.parse(readFileSync(macosConfigPath, 'utf8')) as Record<string, unknown> & {
+  bundle: {
+    targets?: string[];
+    resources?: string[];
+    macOS?: { minimumSystemVersion?: string };
   };
 };
 
@@ -85,6 +97,14 @@ describe('production Tauri frontend configuration', () => {
     }
   });
 
+  it('builds the Windows setup with the offline Arduino runtime', () => {
+    // The release script adds the MSI with --bundles msi.
+    expect(config.bundle.targets).toBe('nsis');
+    expect(config.bundle.resources).toEqual(
+      expect.arrayContaining(['resources/arduino-runtime.zip', 'resources/arduino-runtime-manifest.json'])
+    );
+  });
+
   it('uses a restrictive production content-security policy', () => {
     const csp = config.app?.security?.csp;
     expect(csp).toContain("default-src 'self'");
@@ -125,5 +145,43 @@ describe('production Tauri frontend configuration', () => {
     };
     visit(resolve(process.cwd(), 'src'));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('macOS Tauri configuration', () => {
+  it('changes only how the app is bundled', () => {
+    // Version, identifier, window, security policy and frontend all come
+    // from tauri.conf.json, so the two platforms cannot drift apart.
+    expect(Object.keys(macosConfig).filter((key) => key !== '$schema')).toEqual(['bundle']);
+  });
+
+  it('builds an app and a disk image', () => {
+    expect(macosConfig.bundle.targets).toEqual(['app', 'dmg']);
+    expect(macosConfig.bundle.macOS?.minimumSystemVersion).toBe('13.0');
+  });
+
+  it('ships the license and notice but no Arduino runtime or its notices', () => {
+    // The Mac version has no Restore WVU Firmware, so it bundles no
+    // third-party tools (and so none of their license texts).
+    const resources = macosConfig.bundle.resources ?? [];
+    expect(resources).toEqual(['resources/licenses/LICENSE.txt', 'resources/licenses/NOTICE.txt']);
+    for (const resource of resources) {
+      expect(existsSync(resolve(dirname(configPath), resource)), resource).toBe(true);
+    }
+  });
+
+  it('explains each folder permission macOS asks the student for', () => {
+    // Tauri merges src-tauri/Info.plist into the app's Info.plist. macOS
+    // asks before the app first writes to Documents, which is at startup.
+    const plist = readFileSync(resolve(dirname(configPath), 'Info.plist'), 'utf8');
+    for (const key of [
+      'NSDocumentsFolderUsageDescription',
+      'NSDesktopFolderUsageDescription',
+      'NSDownloadsFolderUsageDescription',
+      'NSRemovableVolumesUsageDescription',
+      'NSNetworkVolumesUsageDescription'
+    ]) {
+      expect(plist).toMatch(new RegExp(`<key>${key}</key>\\s*<string>[^<]+</string>`));
+    }
   });
 });

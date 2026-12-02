@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>WVU Bioinstrumentation Studio saves your recordings in your Project folder, which is in Documents unless you choose another folder.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>WVU Bioinstrumentation Studio saves recordings and lab files in the folder you choose.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>WVU Bioinstrumentation Studio opens and saves lab files in the folder you choose.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>WVU Bioinstrumentation Studio saves recordings to the USB drive you chose as your Project folder.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>WVU Bioinstrumentation Studio saves recordings to the network folder you chose as your Project folder.</string>
+</dict>
+</plist>
