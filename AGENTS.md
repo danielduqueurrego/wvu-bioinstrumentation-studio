@@ -11,12 +11,14 @@ Read [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md) first when resuming this pro
 ## Project invariants
 
 - This is Windows teaching software for Arduino UNO R4 WiFi. Retain the teaching-use/not-a-medical-device language.
+- A macOS version is in development and testing (branch `macos-port`; [Mac test script](docs/MAC_TEST_SCRIPT.md)). It includes no Arduino tools: boards are found in the USB serial-port list and restored on Windows. Mac-only code sits under `cfg(target_os = "macos")`; a change that alters Windows behavior needs Windows hardware re-verification. Nobody on the project has a Mac: macOS is built and tested only by CI (`ci.yml` `verify-macos`, `macos-build.yml`) and by volunteer testers.
 - Raw BMEG samples are authoritative. Plot grouping, trace visibility, units, legends, endpoint labels, and live-window decimation must remain independent of acquisition and raw storage.
 - Duration is explicitly `Timed` or `UntilStopped`. Keep storage protection, protocol integrity checks, serial-fault cleanup, and the seven-second no-data safeguard.
 - D4 green, D5 red, and D6 IR are active HIGH and safe LOW on startup/idle/stop/fault/watchdog. Pulse ox remains raw TX/RX RED/DARK 1/IR/DARK 2; RED and IR must never be HIGH together.
 - Preserve native RA4M1 USB, its pinned-core compatibility shim, absolute sampling deadlines, measured record timestamps, bounded queues, and partial/nonblocking transmit service.
 - Board recovery enablement is independent of firmware readiness. Verification must not upload firmware. Failed operations must release serial ownership and busy state.
 - Preserve `CREATE_NO_WINDOW`, the Windows GUI subsystem, and explicit selection of the main application binary.
+- On macOS, keep Quit (⌘Q) and exit requests going through the same close policy as the window's close button, and keep the recording keep-awake assertion.
 - Keep Tauri command argument names and nested Rust/serde payload names aligned with their frontend callers.
 
 ## Build and verification

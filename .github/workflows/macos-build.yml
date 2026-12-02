@@ -1,0 +1,119 @@
+name: macOS build
+
+# Builds the Mac app and disk image, starts the app once, and keeps the
+# disk image, the app's log and a screenshot as artifacts. Nobody on the
+# project has a Mac, so this is how the Mac build is made and first checked.
+#
+# Builds are ad-hoc signed: a tester opens them once with System Settings >
+# Privacy & Security > Open Anyway (docs/INSTALLATION.md). Developer ID
+# signing and notarization are added when the Apple Developer account exists.
+#
+# A manual run needs this file on the default branch; until then, pushes to
+# macos-* branches run it.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['macos-*']
+    tags-ignore: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      APP: src-tauri/target/universal-apple-darwin/release/bundle/macos/WVU Bioinstrumentation Studio.app
+      DMG_DIR: src-tauri/target/universal-apple-darwin/release/bundle/dmg
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      # The pinned toolchain from rust-toolchain.toml, for both Mac CPUs.
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Install frontend dependencies
+        run: npm ci
+      # One app for Apple silicon and Intel Macs. tauri.macos.conf.json
+      # bundles no Arduino runtime.
+      - name: Build the app and disk image
+        run: npm run tauri -- build --target universal-apple-darwin -- --locked
+      - name: Check the bundle
+        run: |
+          set -euo pipefail
+          BIN="$APP/Contents/MacOS/wvu_bioinstrumentation_studio"
+          ARCHS=$(lipo -archs "$BIN")
+          echo "Architectures: $ARCHS"
+          [[ "$ARCHS" == *x86_64* && "$ARCHS" == *arm64* ]]
+          PLIST=$(plutil -p "$APP/Contents/Info.plist")
+          echo "$PLIST"
+          [[ "$PLIST" == *NSDocumentsFolderUsageDescription* ]]
+          [[ "$PLIST" == *'"LSMinimumSystemVersion" => "13.0"'* ]]
+          RUNTIME=$(find "$APP" -name 'arduino-runtime*')
+          if [ -n "$RUNTIME" ]; then
+            echo "The Mac app must not contain the Arduino runtime: $RUNTIME" >&2
+            exit 1
+          fi
+          test -f "$APP/Contents/Resources/resources/licenses/LICENSE.txt"
+          test -f "$APP/Contents/Resources/resources/licenses/NOTICE.txt"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          DMG=$(ls "$DMG_DIR"/*.dmg)
+          MOUNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          test -d "$MOUNT/WVU Bioinstrumentation Studio.app"
+          hdiutil detach "$MOUNT"
+      # The page logs FRONTEND_READY when it first reaches the backend, so the
+      # line proves that the window, the bundled page and the backend work.
+      - name: Start the app once
+        run: |
+          set -euo pipefail
+          LOG="$HOME/Library/Logs/WVU Bioinstrumentation Studio/application.log"
+          rm -f "$LOG"
+          "$APP/Contents/MacOS/wvu_bioinstrumentation_studio" > app-stdout.txt 2>&1 &
+          PID=$!
+          for _ in $(seq 1 90); do
+            if grep -q FRONTEND_READY "$LOG" 2>/dev/null; then break; fi
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          sleep 5
+          screencapture -x app-window.png || echo "screencapture failed"
+          mkdir -p app-run
+          cp "$LOG" app-run/application.log 2>/dev/null || echo "no application.log" > app-run/application.log
+          mv app-stdout.txt app-run/
+          mv app-window.png app-run/ 2>/dev/null || true
+          if ! kill -0 "$PID" 2>/dev/null; then
+            echo "The app is no longer running" >&2
+            exit 1
+          fi
+          kill "$PID"
+          grep FRONTEND_READY app-run/application.log
+          if grep APP_STARTUP_FAILED app-run/application.log; then exit 1; fi
+      - name: Keep the app's log and screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-run
+          path: app-run/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Keep the disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-dmg-unsigned
+          path: ${{ env.DMG_DIR }}/*.dmg
+          if-no-files-found: error
+          retention-days: 30

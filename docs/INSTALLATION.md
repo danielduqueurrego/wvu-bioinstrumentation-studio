@@ -18,6 +18,16 @@ The course distribution folder and ZIP also contain an MSI package (`WVU_Bioinst
 
 `SHA256SUMS.txt` in the distribution folder lists the checksums of both installers.
 
+## Install on macOS (test builds)
+
+A Mac version is being tested and has not been released. It needs macOS 13 (Ventura) or later and runs on Apple silicon and Intel Macs.
+
+1. Open the disk image (`.dmg`) and drag **WVU Bioinstrumentation Studio** to **Applications**.
+2. Open it from Applications. Test builds are not yet signed by Apple, so macOS refuses to open one the first time: open **System Settings > Privacy & Security**, click **Open Anyway** next to the message about WVU Bioinstrumentation Studio, and confirm. This is needed once per installed build.
+3. When macOS asks whether the app may access the **Documents** folder, click **Allow**: recordings are saved in `Documents/BMEG 420L` unless another Project folder is chosen. A Project folder on a USB drive or a network folder brings a similar question.
+
+The Mac version records from a board that already has the WVU firmware. It does not include the Arduino tools, so it has no **Restore WVU Firmware** or **Repair Arduino tools**: a board that needs the WVU firmware is restored on a Windows computer with this application, then checked on the Mac with **Verify Firmware** (see [Boards after an update](#boards-after-an-update)). Everything else, including the Simulator, labs, calibration and the recording files, works as on Windows. A Mac shows the board's port as `/dev/cu.usbmodem…` instead of `COM5`.
+
 ## Included tools
 
 The distribution bundles its tested Arduino CLI, Arduino UNO R4 core, compiler/upload tools, and an offline WebView2 installer. Arduino IDE, Arduino CLI, Node.js, Rust, Git, and development tools are not required for normal course use.
@@ -31,6 +41,7 @@ Project folders, recordings, calibration presets, local instructor customization
 - **Default Project folder.** The default is `Documents\BMEG 420L` in the user's Documents folder, found through Windows, so a OneDrive-redirected Documents folder works.
 - **App data.** Calibration presets, local labs, logs, and the Project folder setting are under `%LOCALAPPDATA%\WVU Bioinstrumentation Studio`.
 - **Arduino tools.** The writable runtime (about 700 MB per Windows account) is in `%LOCALAPPDATA%\WVU-BMEG\rt`, or, for an account with a profile folder name longer than 24 characters, in `%ProgramData%\WVU-BMEG-<id>\rt` (see [Included tools](#included-tools)).
+- **On a Mac.** The default Project folder is `~/Documents/BMEG 420L`. App data is in `~/Library/Application Support/WVU Bioinstrumentation Studio` and the log in `~/Library/Logs/WVU Bioinstrumentation Studio`. There is no Arduino tools folder.
 - **Uninstalling.** Uninstalling the application does not delete student Project folders or recordings. It does not remove the Arduino tools either. A `%ProgramData%\WVU-BMEG-<id>` folder (about 700 MB, one for each account with a long profile folder name) also stays when the Windows profile is deleted, so on shared lab computers that remove student profiles these folders build up. An administrator can delete them once the account is gone or the application is no longer used; if the account uses the application again, it extracts the tools again.
 
 ## Offline use
@@ -59,7 +70,7 @@ Do not restore a board from a computer still on 1.0.x. That version reports a re
 
 ## Uninstall
 
-Use Windows **Installed apps** or the Start-menu uninstall entry. Remove a Project folder manually only when its recordings are no longer needed. The Arduino tools folders are not removed either, including the `%ProgramData%\WVU-BMEG-<id>` folders of accounts with long profile folder names (see [User data](#user-data)).
+Use Windows **Installed apps** or the Start-menu uninstall entry. On a Mac, drag the app from Applications to the Trash. Remove a Project folder manually only when its recordings are no longer needed. The Arduino tools folders are not removed either, including the `%ProgramData%\WVU-BMEG-<id>` folders of accounts with long profile folder names (see [User data](#user-data)).
 
 ## Installer status
 

@@ -106,7 +106,17 @@ After a failed connection, select **Retry connection**. This is a new handshake 
 
 ## Diagnostic information
 
-The collapsed **Advanced details** section contains firmware/protocol, connection, and recent error information. Application logs are stored in the per-user application-data folder (`%LOCALAPPDATA%\WVU Bioinstrumentation Studio\logs`) and can be shared with an instructor without including recordings.
+The collapsed **Advanced details** section contains firmware/protocol, connection, and recent error information. Application logs are stored in the per-user application-data folder (`%LOCALAPPDATA%\WVU Bioinstrumentation Studio\logs`; on a Mac, `~/Library/Logs/WVU Bioinstrumentation Studio`) and can be shared with an instructor without including recordings.
+
+## On a Mac
+
+The Mac version (test builds; see [Installation](INSTALLATION.md#install-on-macos-test-builds)) differs from Windows in a few places:
+
+- **No Restore WVU Firmware.** It includes no Arduino tools. Where Windows offers **Restore WVU Firmware**, the Mac says to restore the WVU firmware on a Windows computer and offers **Verify Firmware**; select it after the board was restored. The [rollout rule](#older-or-newer-wvu-firmware) applies to Macs too: update the Mac app before boards are restored with a newer version.
+- **Port names.** A board appears as `/dev/cu.usbmodem…`. The name can change when the board is plugged into another USB port; select **Refresh Board**.
+- **The app cannot be opened.** A test build needs **System Settings > Privacy & Security > Open Anyway** once.
+- **The Project folder cannot be used.** If access to Documents, a USB drive, or a network folder was refused, allow it in **System Settings > Privacy & Security > Files and Folders** (WVU Bioinstrumentation Studio), or choose another Project folder.
+- **Quitting during a recording.** ⌘Q and the window's close button stop and save the recording first, as closing the window does on Windows. Stop the recording before quitting from the Dock or logging out.
 
 ## Live plot starts with a brief jump
 

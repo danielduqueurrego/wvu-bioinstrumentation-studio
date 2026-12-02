@@ -36,6 +36,16 @@ Build the frontend before `npm test`: a release-configuration test requires `bui
 
 `.github/workflows/ci.yml` runs on Windows with the pinned toolchain and a Rust build cache, and runs the checks above plus `scripts/check_third_party_sources.ps1`, which validates the third-party source manifests without downloading anything. Third-party actions are pinned to commit SHAs, with the release tag in a comment.
 
+Its `verify-macos` job runs the Svelte check, frontend build and tests, and `cargo check`, `cargo test` and `cargo clippy` on `macos-latest`. Formatting and the release-metadata scripts run in the Windows job only. The macOS job needs no placeholder runtime: `src-tauri/tauri.macos.conf.json`, which Tauri merges over `tauri.conf.json` when it builds for macOS, bundles no Arduino runtime.
+
+### macOS
+
+The Mac version includes no Arduino tools; it records from boards restored on Windows ([Installation](INSTALLATION.md#install-on-macos-test-builds)). Where the systems differ:
+
+- **Code.** Mac-only code is under `cfg(target_os = "macos")`. `app_dirs.rs` names the per-user folders (Windows keeps `%LOCALAPPDATA%`), `board_scan.rs` finds boards in the USB serial-port list (call-out `/dev/cu.*` devices only), and `get_platform_info` tells the page whether Restore and Repair exist (`src/lib/platform.ts`). `lib.rs` has the macOS menu and quit handling, `session.rs` the IOKit keep-awake assertion.
+- **Builds.** `.github/workflows/macos-build.yml` builds the universal app and disk image, checks the bundle, starts the app until it logs `FRONTEND_READY`, and keeps the disk image, the log and a screenshot as artifacts. It runs on pushes to `macos-*` branches and, once it is on `master`, on demand. Its builds are ad-hoc signed; Developer ID signing and notarization come with the Apple Developer account.
+- **Hardware.** Only testers with a Mac can check the board, timing and quit behavior: [Mac test script](MAC_TEST_SCRIPT.md).
+
 `.github/workflows/audit.yml` runs weekly, on demand, and for pull requests that change a manifest or lockfile. `npm audit --omit=dev --audit-level=high` and `cargo audit` block; `npm audit` over all dependencies and the full `cargo audit` report are informational. The blocking `cargo audit` ignores only the reviewed `zip` 2.x advisories listed in that workflow, whose fixes need a semver-major `zip` upgrade; remove each ignore once `zip` is upgraded. `.github/dependabot.yml` opens weekly update pull requests for npm, Cargo and GitHub Actions, grouping minor and patch updates. Tauri npm packages and their crates arrive in separate npm and Cargo pull requests; when one moves to a new minor release, CI fails on the Tauri version check until both are updated together.
 
 For major-version upgrades, follow the [Dependency upgrade plan](DEPENDENCY_UPGRADE_PLAN.md). It orders the steps (Tauri 2.12 with the NSIS template re-sync, `zip` 9, which lets the audit ignores go, the frontend tooling, SvelteKit 3, and optionally `chrono` to `jiff`) and lists the checks for each. It is a plan only: none of those upgrades has been done.
