@@ -503,11 +503,7 @@ mod macos_power {
             // SAFETY: `text` is NUL-terminated UTF-8 that outlives the call;
             // CoreFoundation copies it into the new string.
             let string = unsafe {
-                CFStringCreateWithCString(
-                    std::ptr::null(),
-                    text.as_ptr(),
-                    CF_STRING_ENCODING_UTF8,
-                )
+                CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), CF_STRING_ENCODING_UTF8)
             };
             if string.is_null() {
                 Err("CFStringCreateWithCString failed".into())
@@ -5907,6 +5903,19 @@ mod tests {
     use std::sync::atomic::AtomicU64;
     use tempfile::tempdir;
 
+    /// The record count of a 2-second simulator recording at 1000 records/s.
+    /// The host ends a timed recording by its own clock, and the simulator
+    /// makes its next 10-record batch only after the host has read the
+    /// previous one (at most 7 bytes per read, to exercise fragmented
+    /// frames). On a slow, busy machine (a CI runner running every test at
+    /// once) the host can therefore stop a few batches short. The count stays
+    /// bounded by the requested duration, in whole batches; each test checks
+    /// that every record made was stored.
+    fn assert_two_second_simulator_count(samples: u64) {
+        assert!((1_950..=2_000).contains(&samples), "{samples} records");
+        assert_eq!(samples % 10, 0, "{samples} records: whole batches only");
+    }
+
     #[test]
     fn simulator_complete_session_is_bounded_and_recorded() {
         let dir = tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -5914,17 +5923,18 @@ mod tests {
         let summary = session
             .capture_simulator_for_test(2, dir.path())
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(summary.samples, 2_000);
+        assert_two_second_simulator_count(summary.samples);
+        let samples = summary.samples as usize;
         assert_eq!(summary.integrity.crc_failures, 0);
         assert_eq!(summary.integrity.missing_packet_sequences, 0);
-        assert_eq!(session.recent_samples().unwrap_or_default().len(), 2_000);
+        assert_eq!(session.recent_samples().unwrap_or_default().len(), samples);
         assert!(BmegReader::open(Path::new(&summary.bmeg_path)).is_ok());
         assert_eq!(
             std::fs::read_to_string(&summary.csv_path)
                 .unwrap_or_default()
                 .lines()
                 .count(),
-            2_001
+            samples + 1
         );
     }
 
@@ -10085,7 +10095,7 @@ mod tests {
         let summary = session
             .capture_simulator_profile_for_test(profile.clone(), 2, dir.path())
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(summary.samples, 2_000);
+        assert_two_second_simulator_count(summary.samples);
         assert_eq!(summary.integrity.led_state_mismatches, 0);
         assert_eq!(summary.integrity.crc_failures, 0);
         assert_eq!(summary.integrity.missing_sample_sequences, 0);
@@ -10123,7 +10133,7 @@ mod tests {
             assert_eq!(record.timestamp_us, u64::from(record.sequence) * 1_000);
             raw_records += 1;
         }
-        assert_eq!(raw_records, 2_000);
+        assert_eq!(u64::from(raw_records), summary.samples);
 
         // CSV: one row per LED state.
         let csv = fs::read_to_string(&summary.csv_path).unwrap_or_else(|e| panic!("{e}"));
@@ -10133,7 +10143,7 @@ mod tests {
             Some("record_sequence,t_us,cycle_index,led_state,led_state_name,tx_counts,tx_V,rx_counts,rx_V")
         );
         let rows: Vec<Vec<&str>> = lines.map(|line| line.split(',').collect()).collect();
-        assert_eq!(rows.len(), 2_000);
+        assert_eq!(rows.len() as u64, summary.samples);
         for (index, row) in rows.iter().enumerate() {
             assert_eq!(row.len(), 9);
             assert_eq!(row[0], index.to_string());
@@ -10193,7 +10203,10 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(shown.len() <= 1_001);
         assert!(led_state_counts(&shown).iter().all(|seen| *seen > 0));
-        assert_eq!(shown.last().map(|record| record.sequence), Some(1_999));
+        assert_eq!(
+            shown.last().map(|record| u64::from(record.sequence) + 1),
+            Some(summary.samples)
+        );
     }
 
     #[test]

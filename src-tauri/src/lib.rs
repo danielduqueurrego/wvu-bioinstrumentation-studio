@@ -1617,7 +1617,10 @@ mod macos_app {
     /// is prevented and the window is asked to close instead; once the
     /// recording is saved the window closes and the next request exits.
     pub fn on_run_event(app: &AppHandle, event: RunEvent) {
-        let RunEvent::ExitRequested { code: None, api, .. } = event else {
+        let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        else {
             return;
         };
         let state = app.state::<AppState>();

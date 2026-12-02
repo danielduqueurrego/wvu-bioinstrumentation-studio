@@ -11,9 +11,9 @@
 //!
 //! The stores are created before Tauri starts, so this cannot use Tauri's
 //! path API.
-use std::path::PathBuf;
 #[cfg(any(target_os = "macos", test))]
 use std::path::Path;
+use std::path::PathBuf;
 
 /// The application's folder name inside the per-user data and log folders.
 pub const APP_DATA_FOLDER: &str = "WVU Bioinstrumentation Studio";

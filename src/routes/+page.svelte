@@ -1539,6 +1539,9 @@
     // The shell renders first. One application-level scan then populates the shared
     // cache; route changes consume that cache and never invoke Arduino CLI discovery.
     void (async () => {
+      // First: it decides what the rest of startup does. (On a Mac the
+      // Project folder below may wait for the Documents permission prompt.)
+      platform = await invoke<PlatformInfo>('get_platform_info').catch(() => WINDOWS_PLATFORM);
       try {
         const settings = await invoke<{ project_folder: string; available?: boolean; notice?: string | null }>('get_project_folder');
         projectFolder = settings.project_folder;
@@ -1547,7 +1550,6 @@
       } catch (error) {
         statusMessage = `Project folder needs attention: ${String(error)}`;
       }
-      platform = await invoke<PlatformInfo>('get_platform_info').catch(() => WINDOWS_PLATFORM);
       if (!platform.firmware_tools_available) {
         // The Mac version includes no Arduino tools; boards are found in the
         // system's USB list, and recording needs no tools.

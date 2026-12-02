@@ -1774,7 +1774,10 @@ mod tests {
 
         std::fs::remove_file(&destination).unwrap_or_else(|e| panic!("{e}"));
         move_by_claiming_name(&finished, &destination).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(std::fs::read(&destination).unwrap_or_default(), b"raw samples");
+        assert_eq!(
+            std::fs::read(&destination).unwrap_or_default(),
+            b"raw samples"
+        );
         assert!(!finished.exists());
 
         // A failed rename leaves no empty placeholder under the final name.

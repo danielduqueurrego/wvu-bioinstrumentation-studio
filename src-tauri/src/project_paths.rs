@@ -840,7 +840,11 @@ mod tests {
             "Participant01\\\\.\\Trial03\\",
             "./Participant01//Trial03/",
         ] {
-            assert_eq!(checked_relative_output_folder(typed).unwrap(), nested, "{typed:?}");
+            assert_eq!(
+                checked_relative_output_folder(typed).unwrap(),
+                nested,
+                "{typed:?}"
+            );
         }
         for outside in [
             "C:\\recordings",

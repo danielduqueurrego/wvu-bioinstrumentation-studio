@@ -2021,7 +2021,14 @@ mod tests {
             })
             .err()
             .unwrap_or_else(|| panic!("a second job must be refused"));
-        assert_eq!(restore.category, FirmwareErrorCategory::PortBusy);
+        // The Mac version includes no Arduino tools: Restore is refused
+        // before anything else is checked.
+        let expected = if cfg!(target_os = "macos") {
+            FirmwareErrorCategory::ArduinoCliMissing
+        } else {
+            FirmwareErrorCategory::PortBusy
+        };
+        assert_eq!(restore.category, expected);
         assert!(workflow
             .status()
             .unwrap_or_else(|error| panic!("{error:?}"))

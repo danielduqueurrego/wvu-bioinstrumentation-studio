@@ -403,6 +403,8 @@ impl ArduinoCli {
 /// Every helper process (Arduino CLI, File Explorer) starts without a console
 /// window: the application uses the Windows GUI subsystem.
 pub(crate) fn hidden_command(executable: &Path) -> Command {
+    // Only Windows sets a creation flag.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut command = Command::new(executable);
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
