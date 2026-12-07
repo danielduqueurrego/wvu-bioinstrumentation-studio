@@ -944,7 +944,7 @@ describe('Acquisition page: board checks, Start feedback, and the recording layo
     backend.handlers.list_boards = () => [{ ...board, port: 'COM9', usb_pid: 0x1002 }];
     backend.handlers.verify_wvu_reference_firmware = () => { throw new Error('the board must not be verified now'); };
     firmwareStatus = { compatibility: 'verification_failed', job: null, last_restore: finished, last_failure: failure, verified_port: null };
-    for (let round = 0; round < 40 && !backend.calls.some((call) => call.command === 'list_boards' && round > 0); round += 1) await settle(50);
+    for (let round = 0; round < 40 && backend.calls.filter((call) => call.command === 'list_boards').length < 2; round += 1) await settle(50);
     await settle(50);
     expect(backend.calls.filter((call) => call.command === 'list_boards').length).toBeGreaterThan(1);
     expect(backend.calls.some((call) => call.command === 'verify_wvu_reference_firmware')).toBe(false);
