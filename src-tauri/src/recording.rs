@@ -1090,9 +1090,82 @@ pub fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(windows))]
     {
-        std::fs::hard_link(from, to)?;
-        std::fs::remove_file(from)
+        // An exclusive rename (APFS and HFS+), else a hard link, else a copy
+        // to a new file: exFAT and FAT32 USB drives and some network shares
+        // support neither of the first two. Each refuses an existing `to`.
+        #[cfg(target_os = "macos")]
+        match rename_exclusive(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if !operation_unsupported(&error) => return Err(error),
+            Err(_) => {}
+        }
+        match std::fs::hard_link(from, to) {
+            Ok(()) => std::fs::remove_file(from),
+            Err(error) if !operation_unsupported(&error) => Err(error),
+            Err(_) => {
+                copy_without_replacing(from, to)?;
+                std::fs::remove_file(from)
+            }
+        }
     }
+}
+
+/// `renamex_np(from, to, RENAME_EXCL)`: an atomic rename that fails with
+/// `AlreadyExists` instead of replacing `to`.
+#[cfg(target_os = "macos")]
+fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let c_path = |path: &Path| {
+        CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+    };
+    let (source, destination) = (c_path(from)?, c_path(to)?);
+    // SAFETY: both arguments are NUL-terminated paths that outlive the call.
+    if unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// The file system does not offer the operation (as opposed to refusing it
+/// for this file), so the next way of moving the file may still work.
+#[cfg(not(windows))]
+fn operation_unsupported(error: &std::io::Error) -> bool {
+    matches!(error.kind(), std::io::ErrorKind::Unsupported)
+        || matches!(
+            error.raw_os_error(),
+            Some(code) if code == libc_codes::ENOTSUP || code == libc_codes::EPERM || code == libc_codes::EINVAL
+        )
+}
+
+/// The error numbers `operation_unsupported` accepts, the same on macOS and
+/// Linux: EPERM (hard links on FAT), EINVAL and ENOTSUP/EOPNOTSUPP.
+#[cfg(not(windows))]
+mod libc_codes {
+    pub const EPERM: i32 = 1;
+    pub const EINVAL: i32 = 22;
+    #[cfg(target_os = "macos")]
+    pub const ENOTSUP: i32 = 45;
+    #[cfg(not(target_os = "macos"))]
+    pub const ENOTSUP: i32 = 95;
+}
+
+/// Copies `from` to a new file `to` (never replacing one) and flushes it. A
+/// partial copy is removed.
+#[cfg(not(windows))]
+fn copy_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut destination = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let copied = std::io::copy(&mut source, &mut destination).and_then(|_| destination.sync_all());
+    if copied.is_err() {
+        drop(destination);
+        let _ = std::fs::remove_file(to);
+    }
+    copied
 }
 
 pub fn write_csv(path: &Path, samples: &[RawSample]) -> Result<(), RecordingError> {

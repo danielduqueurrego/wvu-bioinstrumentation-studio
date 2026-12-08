@@ -7,8 +7,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
+// Windows only: the Output folder parser and the drive check read path
+// components; macOS parses Output folders itself (`output_folder_components`).
+#[cfg(windows)]
+use std::path::Component;
 
 const SETTINGS_FILE: &str = "project-folder.json";
 const APP_DATA_FOLDER: &str = "WVU Bioinstrumentation Studio";
@@ -54,10 +58,9 @@ pub struct RecordingDestination {
 const DEFAULT_PROJECT_FOLDER_NAME: &str = "BMEG 420L";
 
 /// The default Project folder of earlier versions:
-/// `%USERPROFILE%\Documents\BMEG 420L`.
+/// `%USERPROFILE%\Documents\BMEG 420L` (`~/Documents/BMEG 420L` on macOS).
 fn legacy_default_project_folder() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
+    crate::platform::user_home()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
         .join("Documents")
         .join(DEFAULT_PROJECT_FOLDER_NAME)
@@ -132,7 +135,7 @@ fn known_documents_folder() -> Option<PathBuf> {
 
 #[cfg(not(windows))]
 fn known_documents_folder() -> Option<PathBuf> {
-    None
+    crate::platform::documents_folder()
 }
 
 /// True when the folder's volume is a fixed local disk (or RAM disk), where
@@ -161,14 +164,40 @@ fn is_on_fixed_local_volume(path: &Path) -> bool {
     matches!(kind, DRIVE_FIXED | DRIVE_RAMDISK)
 }
 
-#[cfg(not(windows))]
+/// macOS: other volumes (USB drives, network shares, disk images) are
+/// mounted under `/Volumes`, and a missing folder there may belong to a drive
+/// that is not connected; creating it would put it on the startup disk. A
+/// folder elsewhere counts as local when its nearest existing folder is on a
+/// local file system (not, for example, a network home folder).
+#[cfg(target_os = "macos")]
+fn is_on_fixed_local_volume(path: &Path) -> bool {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    if path.starts_with("/Volumes") {
+        return false;
+    }
+    let Some(existing) = crate::platform::nearest_existing_ancestor(path) else {
+        return false;
+    };
+    let Ok(c_path) = CString::new(existing.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut info = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `c_path` is a NUL-terminated path and `info` is writable memory
+    // of the structure's size; it is read only after statfs succeeded.
+    if unsafe { libc::statfs(c_path.as_ptr(), info.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    let flags = unsafe { info.assume_init() }.f_flags;
+    flags & (libc::MNT_LOCAL as u32) != 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn is_on_fixed_local_volume(_path: &Path) -> bool {
     true
 }
 
 fn settings_path() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    crate::platform::local_app_data_root()
         // The same last-resort location as earlier versions.
         .unwrap_or_else(legacy_default_project_folder)
         .join(APP_DATA_FOLDER)
@@ -378,7 +407,7 @@ fn resolve_recording_destination_with(
     let effective_folder = if output_folder.is_empty() {
         project_folder.clone()
     } else {
-        project_folder.join(&output_folder)
+        join_output_folder(&project_folder, &output_folder)
     };
     fs::create_dir_all(&effective_folder).map_err(|error| {
         format!(
@@ -531,25 +560,7 @@ pub fn checked_relative_output_folder(value: &str) -> Result<String, String> {
             "Output folder must be {MAX_OUTPUT_FOLDER_CHARS} characters or fewer"
         ));
     }
-    let path = Path::new(value);
-    if path.is_absolute()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return Err("Output folder must stay inside the selected Project folder".into());
-    }
-    let components = path
-        .components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            Component::CurDir => None,
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let components = output_folder_components(value)?;
     if let Some(error) = components
         .iter()
         .find_map(|segment| output_segment_error(segment))
@@ -560,6 +571,67 @@ pub fn checked_relative_output_folder(value: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     Ok(components.join("\\"))
+}
+
+const OUTSIDE_PROJECT_FOLDER: &str = "Output folder must stay inside the selected Project folder";
+
+/// The folder names of an Output folder, which uses `\` or `/` between names.
+/// Windows reads both as separators itself; the result is unchanged from 1.1.
+#[cfg(windows)]
+fn output_folder_components(value: &str) -> Result<Vec<String>, String> {
+    let path = Path::new(value);
+    if path.is_absolute()
+        || path.components().any(|component| {
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(OUTSIDE_PROJECT_FOLDER.into());
+    }
+    Ok(path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            Component::CurDir => None,
+            _ => None,
+        })
+        .collect())
+}
+
+/// macOS reads only `/` as a separator, so the Windows reading is applied
+/// explicitly: both `\` and `/` separate names, a leading separator (a root or
+/// a network share) and `..` leave the Project folder, and `.` is skipped. A
+/// drive prefix such as `C:` is refused by the name rules (`:`). An Output
+/// folder therefore names the same folders on both systems.
+#[cfg(not(windows))]
+fn output_folder_components(value: &str) -> Result<Vec<String>, String> {
+    if value.starts_with(['\\', '/']) {
+        return Err(OUTSIDE_PROJECT_FOLDER.into());
+    }
+    let mut components = Vec::new();
+    for part in value.split(['\\', '/']) {
+        match part {
+            "" | "." => {}
+            ".." => return Err(OUTSIDE_PROJECT_FOLDER.into()),
+            name => components.push(name.to_owned()),
+        }
+    }
+    Ok(components)
+}
+
+/// The folder an Output folder names inside `project_folder`. The stored form
+/// separates names with `\` on every system (recording metadata and settings
+/// are the same on Windows and macOS); Windows joins it as one path, as before.
+fn join_output_folder(project_folder: &Path, output_folder: &str) -> PathBuf {
+    if cfg!(windows) {
+        project_folder.join(output_folder)
+    } else {
+        output_folder
+            .split('\\')
+            .fold(project_folder.to_path_buf(), |path, name| path.join(name))
+    }
 }
 
 fn ensure_writable(path: &Path) -> Result<(), String> {
@@ -878,6 +950,19 @@ mod tests {
         assert!(destination
             .effective_folder
             .starts_with(&destination.project_folder));
+        // Two nested folders on every system, stored with `\` on every system.
+        assert_eq!(
+            destination.effective_folder,
+            destination.project_folder.join("Lab6").join("Trial1")
+        );
+        assert_eq!(destination.output_folder, "Lab6\\Trial1");
+        let forward = resolve_recording_destination(
+            &root.path().join("Project").to_string_lossy(),
+            "Lab6/Trial1",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(forward.effective_folder, destination.effective_folder);
+        assert_eq!(forward.output_folder, destination.output_folder);
     }
 
     #[test]

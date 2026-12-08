@@ -278,6 +278,13 @@ impl ArduinoCli {
         let _tools = crate::arduino_runtime::tools_in_use();
         let started = Instant::now();
         let mut command = hidden_command(&self.executable);
+        // Its own process group, so the command and every tool it starts can
+        // be ended together (`ProcessTree`). Windows uses a Job Object.
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
         let mut child = command
             .args(self.configured_arguments(args))
             .stdin(Stdio::null())
@@ -401,12 +408,28 @@ impl ArduinoCli {
 }
 
 /// Every helper process (Arduino CLI, File Explorer) starts without a console
-/// window: the application uses the Windows GUI subsystem.
+/// window: the application uses the Windows GUI subsystem. macOS opens no
+/// window for a helper, so it needs no flag.
 pub(crate) fn hidden_command(executable: &Path) -> Command {
-    let mut command = Command::new(executable);
     #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
+    {
+        let mut command = Command::new(executable);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new(executable)
+    }
+}
+
+/// Ends every Arduino CLI command still running, and the tools it started,
+/// when the application exits. On Windows the Job Objects do this by
+/// themselves when the process ends; on macOS the tools would otherwise keep
+/// running after the application quits.
+pub fn end_all_tool_processes() {
+    #[cfg(target_os = "macos")]
+    process_group::end_all();
 }
 
 /// The tools started for one Arduino CLI command.
@@ -425,9 +448,16 @@ pub(crate) fn hidden_command(executable: &Path) -> Command {
 /// it starts any tool, so it is not expected in practice. If the job cannot
 /// be created or assigned, the command still runs and cancel or timeout falls
 /// back to ending `arduino-cli.exe` alone (logged as `ARDUINO_CLI_JOB_UNAVAILABLE`).
+///
+/// On macOS the child leads a new process group (`process_group(0)` before
+/// spawn, so there is no race), which the tools it starts inherit. The group
+/// is sent SIGKILL by `terminate`, `end_remaining` and drop, and by
+/// `end_all_tool_processes` when the application exits.
 struct ProcessTree {
     #[cfg(windows)]
     job: Option<kill_on_close_job::Job>,
+    #[cfg(target_os = "macos")]
+    group: process_group::Group,
 }
 
 impl ProcessTree {
@@ -449,7 +479,13 @@ impl ProcessTree {
                 }
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            Self {
+                group: process_group::Group::adopt(child),
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = child;
             Self {}
@@ -466,6 +502,8 @@ impl ProcessTree {
         {
             return;
         }
+        #[cfg(target_os = "macos")]
+        self.group.kill();
         let _ = child.kill();
     }
 
@@ -474,6 +512,75 @@ impl ProcessTree {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             job.terminate();
+        }
+        #[cfg(target_os = "macos")]
+        self.group.kill();
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod process_group {
+    use std::{
+        collections::BTreeSet,
+        process::Child,
+        sync::{Mutex, PoisonError},
+    };
+
+    /// Process groups of Arduino CLI commands that have not finished, ended
+    /// by `end_all` when the application exits.
+    static LIVE: Mutex<BTreeSet<libc::pid_t>> = Mutex::new(BTreeSet::new());
+
+    /// The process group a command leads (its group ID is its process ID).
+    /// `None` only if the ID does not fit a `pid_t`; then nothing is signalled,
+    /// because `killpg(0)` would signal this application's own group.
+    pub struct Group(Option<libc::pid_t>);
+
+    impl Group {
+        pub fn adopt(child: &Child) -> Self {
+            let group = libc::pid_t::try_from(child.id()).ok().filter(|id| *id > 1);
+            if let Some(group) = group {
+                LIVE.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(group);
+            }
+            Self(group)
+        }
+
+        /// Ends every process still in the group. A group with no process
+        /// left is harmless to signal (ESRCH). Group IDs are process IDs,
+        /// which macOS does not reuse until its 99,999 IDs wrap around, so the
+        /// short time between the command ending and this call cannot reach
+        /// an unrelated program.
+        pub fn kill(&self) {
+            if let Some(group) = self.0 {
+                signal(group);
+            }
+        }
+    }
+
+    impl Drop for Group {
+        fn drop(&mut self) {
+            if let Some(group) = self.0 {
+                signal(group);
+                LIVE.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&group);
+            }
+        }
+    }
+
+    fn signal(group: libc::pid_t) {
+        // SAFETY: killpg only sends a signal to the given group; `group` is
+        // greater than 1, so it never names this process's own group (0) or
+        // every process (-1).
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+
+    pub fn end_all() {
+        for group in LIVE.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            signal(*group);
         }
     }
 }
@@ -913,6 +1020,115 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(log.succeeded());
         assert!(log.stdout.contains("done"));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+    /// `/bin/sh` stands in for Arduino CLI on macOS. `sleep 30 &` is a tool
+    /// that would outlive the command and keep its output pipe open; the shell
+    /// prints its process ID so the test can check it really ended.
+    #[cfg(target_os = "macos")]
+    fn shell() -> ArduinoCli {
+        ArduinoCli {
+            executable: PathBuf::from("/bin/sh"),
+            config_file: None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sh_args(script: &str) -> Vec<String> {
+        vec!["-c".to_owned(), script.to_owned()]
+    }
+
+    /// The background tool's process ID printed by the script has ended
+    /// (it may stay a zombie for a moment until launchd collects it).
+    #[cfg(target_os = "macos")]
+    fn assert_tool_ended(stdout: &str) {
+        let pid: libc::pid_t = stdout
+            .split_whitespace()
+            .find_map(|word| word.parse().ok())
+            .unwrap_or_else(|| panic!("no process ID in {stdout:?}"));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let mut status = 0;
+            // SAFETY: plain system calls with a valid pointer to a local.
+            let gone = unsafe {
+                libc::kill(pid, 0) != 0 || libc::waitpid(pid, &mut status, libc::WNOHANG) == pid
+            };
+            let zombie = std::process::Command::new("/bin/ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output()
+                .map(|output| {
+                    String::from_utf8_lossy(&output.stdout)
+                        .trim()
+                        .starts_with('Z')
+                })
+                .unwrap_or(false);
+            if gone || zombie {
+                return;
+            }
+            assert!(Instant::now() < deadline, "process {pid} is still running");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_timeout_stops_the_whole_tool_tree_on_macos() {
+        let started = Instant::now();
+        let error = shell()
+            .run_supervised(
+                &sh_args("sleep 30 & echo $!; wait"),
+                &AtomicBool::new(false),
+                Duration::from_millis(800),
+            )
+            .err()
+            .unwrap_or_else(|| panic!("the command must time out"));
+        let CliError::TimedOut { log, .. } = error else {
+            panic!("expected a timeout, got {error}");
+        };
+        assert!(log.timed_out);
+        assert_ne!(log.stdout, OUTPUT_UNAVAILABLE, "the tool kept running");
+        assert_tool_ended(&log.stdout);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cancel_stops_the_whole_tool_tree_on_macos() {
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let log = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(500));
+                cancel.store(true, Ordering::Release);
+            });
+            shell().run_cancellable(
+                &sh_args("sleep 30 & echo $!; wait"),
+                &cancel,
+                COMPILE_COMMAND_TIMEOUT,
+            )
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert!(log.canceled);
+        assert!(!log.succeeded());
+        assert_ne!(log.stdout, OUTPUT_UNAVAILABLE, "the tool kept running");
+        assert_tool_ended(&log.stdout);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_tool_outlives_a_command_that_finished_on_macos() {
+        let started = Instant::now();
+        let log = shell()
+            .run_supervised(
+                &sh_args("sleep 30 & echo $!"),
+                &AtomicBool::new(false),
+                QUERY_COMMAND_TIMEOUT,
+            )
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(log.succeeded());
+        assert_ne!(log.stdout, OUTPUT_UNAVAILABLE, "the tool kept running");
+        assert_tool_ended(&log.stdout);
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

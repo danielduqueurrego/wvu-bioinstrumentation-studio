@@ -1058,7 +1058,11 @@ fn board_on_port(
         [] => Err(FirmwareFailure::new(
             FirmwareErrorCategory::BoardNotFound,
             stage,
-            "The selected COM port is not a currently detected UNO R4 WiFi.",
+            if cfg!(windows) {
+                "The selected COM port is not a currently detected UNO R4 WiFi."
+            } else {
+                "The selected port is not a currently detected UNO R4 WiFi."
+            },
             port,
         )),
         _ => Err(FirmwareFailure::new(
@@ -1075,7 +1079,7 @@ type UsbSerialPort = (String, u16, u16);
 
 /// Operating-system USB serial ports. Read-only enumeration; nothing is opened.
 fn uno_usb_serial_ports() -> Vec<UsbSerialPort> {
-    serialport::available_ports()
+    crate::platform::serial_ports()
         .map(|ports| {
             ports
                 .into_iter()
@@ -1349,8 +1353,7 @@ fn job_directory(job_id: u64) -> PathBuf {
 }
 
 fn default_log_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    crate::platform::local_app_data_root()
         .unwrap_or_else(|| PathBuf::from("firmware_workspace_data"))
         .join("WVU Bioinstrumentation Studio")
         .join("firmware")
@@ -1475,7 +1478,14 @@ fn failure_copy(category: FirmwareErrorCategory) -> (&'static str, &'static str)
         FirmwareErrorCategory::BoardNotFound => ("Board not found", "Select Refresh Board and choose the connected UNO R4 WiFi."),
         FirmwareErrorCategory::AmbiguousBoard => ("More than one board found", "Unplug the other Arduino boards, then select Refresh Board."),
         FirmwareErrorCategory::UploadFailed => ("Upload failed", "Close Arduino IDE, Serial Monitor, or Arduino Cloud Agent, press the board Reset button twice, then try Restore WVU Firmware again."),
-        FirmwareErrorCategory::ApplicationPortNotFound => ("Board did not return after the upload", "Select Refresh Board; the COM number may have changed. Then select Verify Firmware."),
+        FirmwareErrorCategory::ApplicationPortNotFound => (
+            "Board did not return after the upload",
+            if cfg!(windows) {
+                "Select Refresh Board; the COM number may have changed. Then select Verify Firmware."
+            } else {
+                "Select Refresh Board; the port name may have changed. Then select Verify Firmware."
+            },
+        ),
         FirmwareErrorCategory::ManualResetRequired => ("Board reset needed", "While Restore WVU Firmware is open, press the board Reset button twice to switch safely to the upload interface."),
         FirmwareErrorCategory::ProtocolVerificationFailed => ("Firmware verification failed", "Use Restore WVU Firmware before using Acquisition."),
         FirmwareErrorCategory::WrongFirmwareIdentity => ("Firmware update required", "Use Restore WVU Firmware before using Acquisition."),

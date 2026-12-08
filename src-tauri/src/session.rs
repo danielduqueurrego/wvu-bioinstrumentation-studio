@@ -347,9 +347,18 @@ impl Default for CaptureTiming {
 /// request may fail (for example under restrictive policy); that is logged
 /// and never blocks recording. The request is cleared and its handle closed
 /// on drop, on every exit path.
+///
+/// On macOS the guard holds a Foundation activity (`NSProcessInfo`) with the
+/// user-initiated and latency-critical options: it keeps the Mac from
+/// idle-sleeping and keeps App Nap from throttling the worker and its PINGs
+/// while the window is hidden or minimized. It is ended on drop.
 struct KeepAwakeGuard {
     #[cfg(windows)]
     request: Option<windows_sys::Win32::Foundation::HANDLE>,
+    #[cfg(target_os = "macos")]
+    activity: Option<
+        objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
+    >,
 }
 
 #[cfg(windows)]
@@ -425,7 +434,35 @@ impl Drop for KeepAwakeGuard {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+impl KeepAwakeGuard {
+    fn acquire(reason: &str) -> Self {
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        let options = NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical;
+        let activity = NSProcessInfo::processInfo()
+            .beginActivityWithOptions_reason(options, &NSString::from_str(reason));
+        crate::app_log::record("INFO", "KEEP_AWAKE_ACTIVE");
+        Self {
+            activity: Some(activity),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for KeepAwakeGuard {
+    fn drop(&mut self) {
+        if let Some(activity) = self.activity.take() {
+            // SAFETY: `activity` is the token `beginActivityWithOptions:reason:`
+            // returned, ended exactly once.
+            unsafe {
+                objc2_foundation::NSProcessInfo::processInfo().endActivity(&activity);
+            }
+            crate::app_log::record("INFO", "KEEP_AWAKE_RELEASED");
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 impl KeepAwakeGuard {
     fn acquire(_reason: &str) -> Self {
         Self {}
@@ -5024,7 +5061,7 @@ fn validate_firmware_capabilities(
 }
 
 fn usb_port_identity(port_name: &str) -> Option<UsbPortIdentity> {
-    serialport::available_ports()
+    crate::platform::serial_ports()
         .ok()?
         .into_iter()
         .find_map(|candidate| {
@@ -5050,7 +5087,7 @@ fn diagnose_port_enumeration(
     selected_port: &str,
     expected: Option<&UsbPortIdentity>,
 ) -> PortEnumerationDiagnostic {
-    let ports = match serialport::available_ports() {
+    let ports = match crate::platform::serial_ports() {
         Ok(ports) => ports,
         Err(error) => {
             return PortEnumerationDiagnostic {
@@ -7465,10 +7502,14 @@ mod tests {
     #[test]
     fn transient_windows_ping_timeout_with_current_samples_is_deferred() {
         let now = Instant::now();
-        let failure = SerialTerminalFailure::new(
-            SerialFailureStage::PingWrite,
-            std::io::Error::from_raw_os_error(121),
-        );
+        // Windows reports a CDC write timeout as ERROR_SEM_TIMEOUT (121), which
+        // Rust maps to TimedOut; the serial crate reports TimedOut on macOS.
+        let error = if cfg!(windows) {
+            std::io::Error::from_raw_os_error(121)
+        } else {
+            std::io::Error::from(std::io::ErrorKind::TimedOut)
+        };
+        let failure = SerialTerminalFailure::new(SerialFailureStage::PingWrite, error);
         assert_eq!(failure.error.kind(), std::io::ErrorKind::TimedOut);
         assert!(may_defer_ping_failure(
             &failure,

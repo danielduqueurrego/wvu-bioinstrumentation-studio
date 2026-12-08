@@ -27,12 +27,8 @@ fn log_path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    std::env::var_os("LOCALAPPDATA").map(|root| {
-        PathBuf::from(root)
-            .join(APP_DATA_FOLDER)
-            .join("logs")
-            .join(LOG_FILE)
-    })
+    crate::platform::local_app_data_root()
+        .map(|root| root.join(APP_DATA_FOLDER).join("logs").join(LOG_FILE))
 }
 
 /// Recording diagnostics must never interfere with acquisition.  Log-write failures

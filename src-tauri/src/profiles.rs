@@ -1784,8 +1784,7 @@ fn read_catalog_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut attempt = 0u64;
     loop {
         match fs::read(path) {
-            // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
-            Err(error) if attempt < 4 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+            Err(error) if attempt < 4 && file_briefly_in_use(&error) => {
                 attempt += 1;
                 std::thread::sleep(Duration::from_millis(50 * attempt));
             }
@@ -2236,6 +2235,14 @@ fn write_file_atomically(destination: &Path, bytes: &[u8]) -> std::io::Result<()
     result
 }
 
+/// Windows reports a file another program has open (antivirus, a backup or
+/// sync agent) as ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION or
+/// ERROR_LOCK_VIOLATION. macOS does not lock files that way, and those numbers
+/// mean other errors there (EIO, EPIPE, EDOM), so nothing is retried.
+fn file_briefly_in_use(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
 /// Atomically replaces `destination` with `source`, retrying briefly while
 /// another program (for example antivirus) has the file open.
 fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
@@ -2243,8 +2250,7 @@ fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
     loop {
         match replace_file_once(source, destination) {
             Ok(()) => return Ok(()),
-            // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
-            Err(error) if attempt < 4 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+            Err(error) if attempt < 4 && file_briefly_in_use(&error) => {
                 attempt += 1;
                 std::thread::sleep(Duration::from_millis(50 * attempt));
             }
@@ -2654,8 +2660,7 @@ fn next_revision_version(
 
 impl Default for ProfileStore {
     fn default() -> Self {
-        let root = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
+        let root = crate::platform::local_app_data_root()
             .unwrap_or_else(std::env::temp_dir)
             .join("WVU Bioinstrumentation Studio")
             .join("profiles");

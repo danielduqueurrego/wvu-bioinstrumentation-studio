@@ -56,6 +56,12 @@ const REWRITTEN_RUNTIME_FILES: &[&str] = &["arduino-cli.yaml", "data/inventory.y
 /// names longer than 24 characters. A runtime root must be shorter than this;
 /// `resolve_runtime_root` moves a longer one to `%ProgramData%`.
 pub const RUNTIME_ROOT_LENGTH_LIMIT: usize = 60;
+/// The Arduino CLI executable at the top of the runtime folder.
+pub const CLI_EXECUTABLE: &str = if cfg!(windows) {
+    "arduino-cli.exe"
+} else {
+    "arduino-cli"
+};
 
 #[derive(Clone, Debug)]
 pub struct RuntimePaths {
@@ -94,6 +100,12 @@ pub enum RuntimeError {
     InvalidBundle,
     #[error("Another copy of WVU Bioinstrumentation Studio is preparing the Arduino tools.")]
     Busy,
+    /// Apple Silicon without Rosetta 2: the bundled compiler and bossac are
+    /// Intel programs (`platform::intel_programs_can_run`).
+    #[error(
+        "The included Arduino tools are Intel programs, and Rosetta is not installed on this Mac."
+    )]
+    RosettaMissing,
     /// No usable runtime folder is shorter than `RUNTIME_ROOT_LENGTH_LIMIT`.
     #[error(
         "The Arduino tools folder {} is {length} characters long; the included compiler needs fewer than {} characters, and no shorter folder (a private %ProgramData% folder) could be used.",
@@ -208,7 +220,10 @@ impl RuntimeError {
             ),
             Self::Io(_) => ArduinoToolsFailure::new(
                 "Arduino tools could not be prepared",
-                "Windows could not write the Arduino tools to this computer.",
+                &format!(
+                    "{} could not write the Arduino tools to this computer.",
+                    crate::platform::OS_NAME
+                ),
                 "Close any other copy of WVU Bioinstrumentation Studio, then select Repair Arduino tools. If that does not help, restart the computer or contact your instructor.",
                 self.to_string(),
                 true,
@@ -217,6 +232,14 @@ impl RuntimeError {
                 "Arduino tools are being prepared",
                 "Another copy of WVU Bioinstrumentation Studio is preparing the Arduino tools.",
                 "Close the other copy of the application, then select Repair Arduino tools.",
+                self.to_string(),
+                true,
+            ),
+            // Repair checks again, so it works once Rosetta is installed.
+            Self::RosettaMissing => ArduinoToolsFailure::new(
+                "Rosetta is needed for the Arduino tools",
+                "The Arduino tools included with WVU Bioinstrumentation Studio are Intel programs, and this Mac does not have Rosetta installed.",
+                "Open Terminal, run: softwareupdate --install-rosetta --agree-to-license, then select Repair Arduino tools. Simulator recordings still work.",
                 self.to_string(),
                 true,
             ),
@@ -285,6 +308,7 @@ pub fn prepare_runtime(app: &tauri::AppHandle) -> Result<RuntimeStatus, RuntimeE
     if let Some(paths) = active_runtime() {
         return Ok(ready_status(paths));
     }
+    ensure_tools_can_run()?;
     let layout = RuntimeLayout::resolve(app)?;
     let paths = prepare_from_archive(&layout.archive, &layout.manifest, &layout.destination)?;
     let _ = ACTIVE_RUNTIME.set(paths.clone());
@@ -295,6 +319,7 @@ pub fn prepare_runtime(app: &tauri::AppHandle) -> Result<RuntimeStatus, RuntimeE
 /// valid, then validates it. The caller ensures no Arduino CLI job is running.
 /// The previous runtime is replaced only after the new copy has validated.
 pub fn repair_runtime(app: &tauri::AppHandle) -> Result<RuntimeStatus, RuntimeError> {
+    ensure_tools_can_run()?;
     let layout = RuntimeLayout::resolve(app)?;
     // Waits for running Arduino CLI commands (each ends by its own deadline)
     // and holds new ones back until the replacement is complete. Released
@@ -303,6 +328,18 @@ pub fn repair_runtime(app: &tauri::AppHandle) -> Result<RuntimeStatus, RuntimeEr
     let paths = repair_from_archive(&layout.archive, &layout.manifest, &layout.destination)?;
     let _ = ACTIVE_RUNTIME.set(paths.clone());
     Ok(ready_status(&paths))
+}
+
+/// Refuses before anything is extracted when the bundled tools cannot run on
+/// this computer (Apple Silicon without Rosetta 2), so a student sees how to
+/// fix it instead of a compiler that fails halfway through a restore.
+fn ensure_tools_can_run() -> Result<(), RuntimeError> {
+    if crate::platform::intel_programs_can_run() {
+        Ok(())
+    } else {
+        crate::app_log::record("WARN", "ARDUINO_RUNTIME_ROSETTA_MISSING");
+        Err(RuntimeError::RosettaMissing)
+    }
 }
 
 struct RuntimeLayout {
@@ -328,7 +365,7 @@ impl RuntimeLayout {
             // Simulator and labs do not need it); see start_dev_sandbox.ps1.
             Some(root) => {
                 let preferred = root.join("WVU-BMEG").join("rt");
-                if !fits_compiler_limit(&preferred) {
+                if cfg!(windows) && !fits_compiler_limit(&preferred) {
                     crate::app_log::record(
                         "WARN",
                         &format!(
@@ -419,6 +456,13 @@ pub fn resolve_runtime_root(
     preferred: &Path,
     allow_shared_fallback: bool,
 ) -> Result<RuntimeRoot, RuntimeError> {
+    // The length limit is the Windows path limit as the bundled compiler hits
+    // it. On macOS the same compiler builds from a long folder (measured on
+    // 2026-12-08 from a 70-character runtime root), and there is no shared
+    // fallback folder.
+    if !cfg!(windows) {
+        return Ok(RuntimeRoot::Preferred(preferred.to_path_buf()));
+    }
     let root = choose_runtime_root(
         preferred,
         || {
@@ -937,7 +981,7 @@ fn prepare_with(
         // cleanup) is no longer needed for recovery.
         remove_stale_replacement_copies(destination);
     }
-    let executable = destination.join("arduino-cli.exe");
+    let executable = destination.join(CLI_EXECUTABLE);
     let data = destination.join("data");
     if !executable.is_file()
         || !data.join("packages/arduino/hardware/renesas_uno").is_dir()
@@ -969,13 +1013,25 @@ fn prepare_with(
 /// comment), `: `, or quotes is read literally. The runtime is offline: no
 /// update notification, and no Arduino Cloud lookup of detected boards.
 /// scripts/build_arduino_runtime.ps1 writes the same text for its proofs.
+///
+/// On macOS the build cache also goes inside the runtime folder (`build-cache`
+/// beside `data`); Arduino CLI's default, `~/Library/Caches/arduino`, is
+/// shared with an Arduino IDE the student may have installed. The Windows
+/// text is unchanged.
 fn cli_config_text(data: &Path, downloads: &Path, user: &Path) -> String {
-    format!(
+    let mut text = format!(
         "directories:\n  data: {}\n  downloads: {}\n  user: {}\nupdater:\n  enable_notification: false\nnetwork:\n  cloud_api:\n    skip_board_detection_calls: true\n",
         yaml_path(data),
         yaml_path(downloads),
         yaml_path(user)
-    )
+    );
+    if cfg!(not(windows)) {
+        let cache = data
+            .parent()
+            .map_or_else(|| data.join("build-cache"), |root| root.join("build-cache"));
+        text.push_str(&format!("build_cache:\n  path: {}\n", yaml_path(&cache)));
+    }
+    text
 }
 
 /// A JSON string is also a valid YAML double-quoted scalar.
@@ -1168,7 +1224,7 @@ fn inspect_runtime(
             "runtime manifest missing or different",
         ));
     }
-    if !destination.join("arduino-cli.exe").is_file()
+    if !destination.join(CLI_EXECUTABLE).is_file()
         || !destination
             .join("data/packages/arduino/hardware/renesas_uno")
             .is_dir()
@@ -1454,8 +1510,15 @@ fn extract_archive(archive: &Path, destination: &Path) -> Result<(), RuntimeErro
         } else {
             let parent = output.parent().ok_or(RuntimeError::InvalidBundle)?;
             fs::create_dir_all(parent)?;
-            let mut destination_file = fs::File::create(output)?;
+            let mut destination_file = fs::File::create(&output)?;
             io::copy(&mut file, &mut destination_file)?;
+            // The tools must stay executable: keep the permission bits the
+            // archive records (Windows has no such bits).
+            #[cfg(unix)]
+            if let Some(mode) = file.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                destination_file.set_permissions(fs::Permissions::from_mode(mode & 0o777))?;
+            }
         }
     }
     Ok(())
@@ -1488,7 +1551,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}"));
         for (name, bytes) in [
             ("runtime-manifest.json", MANIFEST.as_bytes()),
-            ("arduino-cli.exe", b"test".as_slice()),
+            (CLI_EXECUTABLE, b"test".as_slice()),
             (
                 "data/packages/arduino/hardware/renesas_uno/1.6.0/.keep",
                 b"".as_slice(),
@@ -1555,7 +1618,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap_or_else(|error| panic!("{error}"));
         fs::write(root.join("runtime-manifest.json"), MANIFEST)
             .unwrap_or_else(|error| panic!("{error}"));
-        assert!(!root.join("arduino-cli.exe").exists());
+        assert!(!root.join(CLI_EXECUTABLE).exists());
 
         let prepared = prepare_from_archive(&archive_path, &manifest_path, &root)
             .unwrap_or_else(|error| panic!("{error}"));
@@ -1735,7 +1798,7 @@ mod tests {
             .unwrap_or_else(|| panic!("repair needs the bundled archive"));
         assert!(matches!(error, RuntimeError::MissingBundle));
         assert!(!error.failure().repairable);
-        assert!(root.join("arduino-cli.exe").is_file());
+        assert!(root.join(CLI_EXECUTABLE).is_file());
         assert!(root.join(BOSSAC).is_file());
     }
 
@@ -1890,13 +1953,36 @@ mod tests {
                 "C:/Users/Lab #3/sketchbook".to_owned(),
             ]
         );
-        // The offline settings that follow the three directories.
+        // The offline settings that follow the three directories (on macOS
+        // the build cache comes after them; see the next test).
         assert!(text.starts_with("directories:\n  data: "), "{text}");
-        assert!(
-            text.ends_with(
-                "\nupdater:\n  enable_notification: false\nnetwork:\n  cloud_api:\n    skip_board_detection_calls: true\n"
-            ),
-            "{text}"
+        let offline = "\nupdater:\n  enable_notification: false\nnetwork:\n  cloud_api:\n    skip_board_detection_calls: true\n";
+        if cfg!(windows) {
+            assert!(text.ends_with(offline), "{text}");
+        } else {
+            assert!(text.contains(&format!("{offline}build_cache:\n")), "{text}");
+        }
+    }
+
+    /// macOS keeps Arduino CLI's build cache beside the runtime's data folder
+    /// instead of the shared ~/Library/Caches/arduino.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_build_cache_stays_inside_the_runtime_folder_outside_windows() {
+        let root = Path::new("/Users/Lab #3/Library/Application Support/WVU-BMEG/rt");
+        let text = cli_config_text(
+            &root.join("data"),
+            &root.join("downloads"),
+            &root.join("sketchbook"),
+        );
+        let (_, cache) = text
+            .split_once("build_cache:\n  path: ")
+            .unwrap_or_else(|| panic!("no build cache in {text}"));
+        let cache: String =
+            serde_json::from_str(cache.trim_end()).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            cache,
+            "/Users/Lab #3/Library/Application Support/WVU-BMEG/rt/build-cache"
         );
     }
 
@@ -2021,6 +2107,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_too_long_root_without_a_fallback_is_refused_before_anything_is_written() {
         let folder = tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -2036,6 +2123,53 @@ mod tests {
             matches!(error, RuntimeError::PathTooLong { .. }),
             "{error:?}"
         );
+        assert!(!preferred.exists());
+    }
+
+    /// Extracted tools keep the permission bits the archive records, so they
+    /// can run (Windows has no such bits).
+    #[cfg(unix)]
+    #[test]
+    fn extraction_keeps_the_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let archive = folder.path().join("runtime.zip");
+        let mut writer =
+            ZipWriter::new(fs::File::create(&archive).unwrap_or_else(|error| panic!("{error}")));
+        for (name, mode) in [("tools/bossac", 0o755), ("tools/readme.txt", 0o644)] {
+            writer
+                .start_file(name, SimpleFileOptions::default().unix_permissions(mode))
+                .unwrap_or_else(|error| panic!("{error}"));
+            writer
+                .write_all(b"x")
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        writer.finish().unwrap_or_else(|error| panic!("{error}"));
+        let destination = folder.path().join("rt");
+        extract_archive(&archive, &destination).unwrap_or_else(|error| panic!("{error}"));
+        let mode = |name: &str| {
+            fs::metadata(destination.join(name))
+                .unwrap_or_else(|error| panic!("{error}"))
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode("tools/bossac"), 0o755);
+        assert_eq!(mode("tools/readme.txt"), 0o644);
+    }
+
+    /// The length limit is a Windows limit; macOS uses the folder it is given.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_long_root_is_used_as_is_outside_windows() {
+        let folder = tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let mut preferred = folder.path().to_path_buf();
+        while path_length(&preferred.join("rt")) < 2 * RUNTIME_ROOT_LENGTH_LIMIT {
+            preferred.push("long-profile-folder-name");
+        }
+        let preferred = preferred.join("rt");
+        let root = resolve_runtime_root(&preferred, true).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(root, RuntimeRoot::Preferred(preferred.clone()));
         assert!(!preferred.exists());
     }
 

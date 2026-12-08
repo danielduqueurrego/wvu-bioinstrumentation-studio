@@ -52,5 +52,18 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# macOS: process groups for the Arduino tools, exclusive renames and volume
+# checks (libc), and the keep-awake activity during recordings (Foundation's
+# NSProcessInfo). All three are already in the dependency tree through Tauri.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.189"
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSObject",
+    "NSProcessInfo",
+    "NSString",
+] }
+
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -4,6 +4,7 @@ pub mod arduino_cli;
 pub mod arduino_runtime;
 pub mod calibration;
 pub mod firmware_workflow;
+pub mod platform;
 pub mod profiles;
 pub mod project_paths;
 pub mod protocol;
@@ -375,9 +376,25 @@ fn open_explorer_selecting(file: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+/// `open -R <file>`: Finder opens the folder with the file selected. The path
+/// is passed as one argument, so no quoting is involved.
+#[cfg(target_os = "macos")]
+fn open_explorer_selecting(file: &std::path::Path) -> Result<(), String> {
+    let mut child = std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(file)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Finder could not be opened: {error}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn open_explorer_selecting(_file: &std::path::Path) -> Result<(), String> {
-    Err("Show in folder is available only on Windows.".into())
+    Err("Show in folder is available only on Windows and macOS.".into())
 }
 
 /// Browser-side chart failures must never influence the acquisition controller.
@@ -1001,7 +1018,7 @@ fn start_hardware_recording(
             "compatible WVU firmware was not verified on the selected port",
         ));
     }
-    if !serialport::available_ports()
+    if !platform::serial_ports()
         .map_err(|error| {
             StartRecordingFailure::new(
                 "SERIAL_ENUMERATE",
@@ -1309,7 +1326,19 @@ pub fn run() {
     let profiles = profiles::ProfileStore::default();
     let calibrations = calibration::CalibrationStore::default();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS: the application menu's Quit closes the window instead of ending
+    // the process, so ⌘Q goes through `handle_close_request` like the close
+    // button (a recording is saved first; a restore keeps the window open).
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
+        if event.id() == MACOS_QUIT_MENU_ID {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.close();
+            }
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             session,
@@ -1370,7 +1399,14 @@ pub fn run() {
                 handle_close_request(window, api);
             }
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|_app, event| {
+                if let tauri::RunEvent::Exit = event {
+                    arduino_cli::end_all_tool_processes();
+                }
+            })
+        })
         .unwrap_or_else(|error| {
             app_log::record_startup_failure(&error.to_string());
             eprintln!("WVU Bioinstrumentation Studio failed to start: {error}");
@@ -1407,8 +1443,124 @@ fn show_startup_failure_dialog(error: &str) {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS has no window yet at this point either; `osascript` shows a native
+/// alert. The text is an AppleScript string literal, so backslashes and
+/// quotation marks are escaped.
+#[cfg(target_os = "macos")]
+fn show_startup_failure_dialog(error: &str) {
+    let message = format!(
+        "WVU Bioinstrumentation Studio could not start.\n\n{error}\n\nA diagnostic entry was written to ~/Library/Application Support/WVU Bioinstrumentation Studio/logs/application.log."
+    );
+    let literal = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(format!(
+            "display alert {} message {} as critical buttons {{\"OK\"}} default button \"OK\"",
+            literal("WVU Bioinstrumentation Studio"),
+            literal(&message)
+        ))
+        .stdin(std::process::Stdio::null())
+        .status();
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn show_startup_failure_dialog(_error: &str) {}
+
+/// The ID of the macOS application menu's own Quit item (see `run`).
+#[cfg(target_os = "macos")]
+const MACOS_QUIT_MENU_ID: &str = "wvu-quit";
+
+/// Tauri's default macOS menu (`Menu::default`), except that Quit is an
+/// ordinary item. The predefined Quit item ends the process at once, which
+/// would abandon a recording without saving it and could interrupt a
+/// firmware restore; this one closes the window (see `run`).
+#[cfg(target_os = "macos")]
+fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let package = app.package_info();
+    let config = app.config();
+    let about = AboutMetadata {
+        name: Some(package.name.clone()),
+        version: Some(package.version.to_string()),
+        copyright: config.bundle.copyright.clone(),
+        authors: config
+            .bundle
+            .publisher
+            .clone()
+            .map(|publisher| vec![publisher]),
+        ..Default::default()
+    };
+    let quit = MenuItem::with_id(
+        app,
+        MACOS_QUIT_MENU_ID,
+        format!("Quit {}", package.name),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    let application_menu = Submenu::with_items(
+        app,
+        package.name.clone(),
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app, None)?],
+    )?;
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    let window_menu = Submenu::with_id_and_items(
+        app,
+        tauri::menu::WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    Menu::with_items(
+        app,
+        &[
+            &application_menu,
+            &file_menu,
+            &edit_menu,
+            &view_menu,
+            &window_menu,
+        ],
+    )
+}
 
 #[cfg(test)]
 mod tests {

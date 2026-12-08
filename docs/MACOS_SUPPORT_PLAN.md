@@ -1,0 +1,281 @@
+# macOS support plan
+
+**Status: Step 1 done (except the Gatekeeper trial); Step 2 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Steps 3 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+
+Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
+
+Contents:
+
+1. [Purpose, decisions and principles](#1-purpose-decisions-and-principles)
+2. [Step 0: prerequisites](#2-step-0-prerequisites)
+3. [Step 1: feasibility checks](#3-step-1-feasibility-checks)
+4. [Step 2: backend platform work](#4-step-2-backend-platform-work)
+5. [Step 3: frontend](#5-step-3-frontend)
+6. [Step 4: the macOS Arduino runtime](#6-step-4-the-macos-arduino-runtime)
+7. [Step 5: packaging and unsigned distribution](#7-step-5-packaging-and-unsigned-distribution)
+8. [Step 6: continuous integration](#8-step-6-continuous-integration)
+9. [Step 7: documentation](#9-step-7-documentation)
+10. [Step 8: hardware testing on macOS](#10-step-8-hardware-testing-on-macos)
+11. [Step 9: release and course rollout](#11-step-9-release-and-course-rollout)
+12. [Open risks](#12-open-risks)
+
+## 1. Purpose, decisions and principles
+
+### Purpose
+
+The application runs only on Windows x64 (NSIS and MSI installers). Students with MacBooks cannot use it on their own computers. This plan lists every step needed to ship a macOS version and to verify it on hardware.
+
+### Decisions (maintainer, 2026-12-07)
+
+- **Full application on macOS**, including **Restore WVU Firmware** and **Verify Firmware**, with Mac Arduino tools bundled. Mac students do not depend on a Windows lab PC to fix a board.
+- **One universal app** for Apple Silicon and Intel Macs.
+- **No Apple Developer account and no cost** (decided 2026-12-08). The app is distributed **unsigned by Apple**: ad-hoc signed only, not notarized. Students open it the first time through **System Settings → Privacy & Security → Open Anyway**. Signing and notarization can be added to a later release without other changes (see [Open risks](#12-open-risks)).
+- **Timing.** Start after 1.1.0 is released and after Step 1 (Tauri 2.12) of the [Dependency upgrade plan](DEPENDENCY_UPGRADE_PLAN.md), so the platform work is not done against a Tauri version about to change. Ship as **1.2.0** for Windows and macOS from one tagged commit.
+
+### Principles
+
+- **Windows behavior and data locations do not change.** Every macOS change goes behind `cfg(target_os = "macos")` / `cfg(not(windows))`, or into a shared helper whose Windows branch is today's code, moved without edits. 1.0.x and 1.1 catalogs, calibrations, logs and the extracted runtime stay where they are on Windows.
+- **All [AGENTS.md](../AGENTS.md) invariants apply on both platforms:** raw BMEG samples authoritative and independent of plotting; `Timed` / `UntilStopped`; storage protection, protocol integrity checks, serial-fault cleanup and the seven-second no-data safeguard; D4/D5/D6 active HIGH and safe LOW, RED and IR never HIGH together; native RA4M1 USB with the pinned-core shim; absolute deadlines, measured timestamps, bounded queues, nonblocking transmit; recovery enablement independent of firmware readiness; Verify never uploads; failed operations release serial ownership and busy state; Tauri argument names aligned with the frontend.
+- **Firmware does not change for macOS.** The reference sketch, its SHA-256 and build ID `0x00010007` are host-independent (`firmware/reference_unor4wifi/reference_unor4wifi.ino` is pinned to LF line endings). A board restored on either platform is the same board.
+- **The macOS Arduino runtime is pinned, inventoried and license-audited** like the Windows one: exact versions, SHA-256 per download, an inventory file, notices and a source bundle. Never "latest".
+- **Teaching use only, not a medical device**: keep this language in every new text, installer and release note.
+
+## 2. Step 0: prerequisites
+
+1. **No Apple account is needed.** The app is ad-hoc signed during the build (`codesign --sign -`), which needs no certificate; Apple Silicon Macs refuse to run arm64 code without at least that. Consequences for students, documented in Step 7 and tested in Step 8:
+   - The first time they open each new version, macOS refuses it ("cannot verify that it is free of malware"). They open **System Settings → Privacy & Security**, click **Open Anyway** and confirm with their password. Since macOS 15 the Control-click → Open shortcut no longer bypasses this.
+   - Macs managed by an organization may forbid apps from unidentified developers. Students' own Macs allow the Open Anyway route.
+   - The release publishes `SHA256SUMS.txt`, as the Windows release does, so a student can check the DMG before overriding the warning.
+2. **Scope change.** When the work starts, the maintainer updates the "Windows teaching software" statements in [AGENTS.md](../AGENTS.md), the [README](../README.md) and [SECURITY.md](../SECURITY.md) (Step 7 lists the rest).
+3. **Minimum macOS version.** Proposed: macOS 13 Ventura. **Check** in Step 1 that Tauri 2, arduino-cli 1.6.0 and the core's tools support it.
+4. **Test hardware.** The Apple Silicon MacBook lent by IT, an **Intel Mac** (borrow from IT) for the Intel half of the universal app, UNO R4 WiFi boards, a USB-C to USB-C cable, a common USB-C hub, an exFAT USB stick, and the logic analyzer used for the Windows timing checks.
+
+## 3. Step 1: feasibility checks
+
+No product code in this step. The result is a one-page note added to this plan.
+
+1. **Arduino tools for macOS.** From Arduino's package index, list the darwin builds of arduino-cli `1.6.0`, `arduino:renesas_uno` `1.6.0` and each tool it depends on (`arm-none-eabi-gcc` `7-2017q4`, `bossac` `1.9.1-arduino5`, `ctags`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `serial-monitor`), with host architecture, URL and SHA-256.
+   - Expected: arduino-cli has native arm64 and x86_64 builds. Arm published `gcc-arm-none-eabi 7-2017-q4` for macOS as **x86_64 only**, so on Apple Silicon the compiler needs **Rosetta 2**. **Uncertain:** whether `bossac` and `ctags` are also x86_64 only.
+2. **Compile and upload by hand** on the Apple Silicon Mac with a scratch arduino-cli install outside the repository (a test board, not a course board): compile the reference sketch after applying the native-USB `SerialUSB::write_raw` shim (the text is in `apply_native_usb_core_compatibility_patch`, `src-tauri/src/arduino_runtime.rs`), upload through the double-reset flow, and confirm the board returns as PID `0x006D`. Record whether Rosetta was needed and the compile time.
+3. **Serial enumeration.** The `serialport` 4.9 crate lists both `IOCalloutDevice` (`/dev/cu.*`) and `IODialinDevice` (`/dev/tty.*`) for each USB device (confirmed in its `posix/enumerate.rs`). **Check** that `arduino-cli board list --format json` reports only `cu.*`.
+4. **The interface with the Simulator.** Run `npm run tauri dev` on macOS with the placeholder runtime and list what breaks. Expected from the code: app data locations, Show in folder, the startup-failure dialog, fonts and Cmd+Q (Step 2).
+5. **Gatekeeper trial.** Build an ad-hoc-signed test app that contains a zip of the Step 1 tools, put it in a DMG, download it through a browser (so it is quarantined) onto a Mac that has never run it, and open it on the minimum and the latest supported macOS:
+   - Record the exact Open Anyway steps and texts for the student instructions, from an administrator and from a standard account.
+   - **Uncertain:** whether tools the app extracts from the zip itself run without their own Gatekeeper prompt. Files written by an app normally carry no quarantine attribute, so they are expected to run; confirm it.
+   - Record each tool's existing code signature (`codesign -dv`): arm64 binaries need at least an ad-hoc signature to run on Apple Silicon. Arduino's own signatures are kept when valid.
+
+**Exit criterion.** The note records each tool's architecture and SHA-256, the Rosetta requirement, the enumeration result, the interface findings and the Gatekeeper result. If the compiler needs Rosetta, keep it as a documented requirement that the app detects (Step 2). Do not rebuild or replace the pinned compiler.
+
+### Step 1 results (2026-12-08)
+
+Run on the IT-lent MacBook Pro (Apple Silicon, macOS 27.2.1, Rosetta 2 already installed) with arduino-cli in an isolated scratch configuration, a course UNO R4 WiFi, and the current source in development mode. Items 1 to 4 are done; item 5 is pending.
+
+**1. Arduino tools for macOS** (Arduino package index; download SHA-256 from the index, arduino-cli from its release checksums):
+
+| Tool | Version | macOS builds | Signature on disk | SHA-256 of the macOS download |
+|---|---|---|---|---|
+| arduino-cli | 1.6.0 | arm64 and x86_64 (separate) | Developer ID, Arduino (Team `7KT7ZWMCJT`), hardened runtime | arm64 `dc70f037fcbc8e7add892282bed5bab5eac317ff00bf0dd2f21e4a8e1d338a1c`, x86_64 `af6a30cf5f57cc076b45fe55c6fd389440156f70706e7f8d3302a11a9fe32913` |
+| `arduino:renesas_uno` core | 1.6.0 | source, any host | n/a | `71aa5d81f9455dbc2e8977b594963494e41466a8ed439a841b9d029b4aa31c8b` |
+| arm-none-eabi-gcc | 7-2017q4 | **x86_64 only** | not signed | `89b776c7cf0591c810b5b60067e4dc113b5b71bc50084a536e71b894a97fdccb` |
+| bossac | 1.9.1-arduino5 | **x86_64 only** | not signed | `c76eae00874a44265029b452303fb355e9ffa006e7ba214ca7ae01b1416867da` |
+| ctags | 5.8-arduino12 | arm64 and x86_64 | ad-hoc | arm64 `bd6c405d7aff6e9af936563869558b701dfc140385551ad88ac21d8640248145`, x86_64 `154b95523cf165d9f1e77df9b58d7b156a4f7ab22c9aecb999cdc00e570d4fb8` |
+| serial-discovery | 1.5.2 | arm64 and x86_64 | ad-hoc | arm64 `ab85fcd0f14207d97e9095831ce2ddc45718952b125a617695dd190a6a94272f`, x86_64 `6950b82bdaf27ef43f65fc6a5039693807f49a5777deecfd434b66d8d57bef97` |
+| mdns-discovery | 1.1.0 | arm64 and x86_64 | Developer ID, Arduino | arm64 `f6a221b01024f15de3370a6f3a7efe75f3ac745aef4d8cbb623ddbd57b13526c`, x86_64 `6815f6d1fdee1472d2a5cbc52692ee899fcc6a5b340fb07005de390c9578ad20` |
+| dfu-discovery | 0.1.2 | arm64 and x86_64 | ad-hoc | arm64 `50e04bf5d5aa2257a8029f9f4b52893e90272cd747c1059277708cb5eb0e5524`, x86_64 `7f22774d925a014d51b6e997e25dc78a721db91b67225263fbcb3de265209f25` |
+| serial-monitor | 0.15.0 | arm64 and x86_64 | ad-hoc | arm64 `2b9c5e93f36b07d3a89f7f9a62fa5fe95242042733f39f72eb29b46eea2a4a53`, x86_64 `862d642d5a7de4528b588b2aff7f958477e9a39161a80d30f7241356838f988c` |
+
+dfu-util `0.11.0-arduino5` and openocd `0.11.0-arduino2` are also x86_64 only; the core installs them, and the macOS runtime removes them as the Windows one does. Every arm64 binary already carries a valid signature, so none needs re-signing (Step 4). **Rosetta 2 is required on Apple Silicon** for the compiler and bossac.
+
+**2. Compile and upload by hand.**
+- With the native-USB shim applied (the core's `SerialUSB.h` uses LF line endings) and the app's exact arguments (`compile_to`: `build.defines=-DF_CPU=48000000 -DBACKTRACE_SUPPORT -DARDUINO_UNOR4_WIFI`), the reference sketch (`86221c10…`) compiled **offline** (HTTP(S) to a dead proxy, clean build) in about 20 s under Rosetta: 60,112 bytes of flash (22%) and 12,344 bytes of RAM (37%), matching the Windows figures (60,080 to 60,088 bytes of flash vary with the embedded source paths). Two clean compiles gave the same binary.
+- Upload with the app's `upload_input` arguments: after a double press of RESET the board appeared as PID `0x1002` on `/dev/cu.usbmodemF412FA68D79C2` within 25 s; arduino-cli did the 1200-bps touch and ran bossac (x86_64, under Rosetta): 15 pages in 3.7 s, 8 s in total. The board returned at once as PID `0x006D` on `/dev/cu.usbmodem1101`, and a PING was answered with HELLO build `0x00010007`, device `0x554E4F34`, valid CRCs (the same before the upload). No tool process was left running.
+- **arduino-cli writes outside its configuration** unless told otherwise: on the first run it created `~/Library/Arduino15/inventory.yaml` and a build cache in `~/Library/Caches/arduino` (both removed afterwards). Setting `ARDUINO_BUILD_CACHE_PATH` kept the cache in the scratch folder. Windows behaves the same way (`%LOCALAPPDATA%\arduino\sketches`); see Step 2.
+- **Not specific to macOS:** the core's bossac upload pattern (`platform.txt`, `tools.bossac.upload.pattern`) has no `{upload.verify}` placeholder, so the app's `--verify` adds nothing and bossac does not read the flash back, on Windows either. The app's identity check after the upload still runs. Maintainer decision whether to add a read-back.
+
+**3. Serial enumeration.** `serialport` 4.9.0 lists every board twice, `/dev/cu.…` and `/dev/tty.…`, with the same VID, PID and serial number, in both the native (`0x006D`) and upload (`0x1002`) modes. `arduino-cli board list` reports only the `cu` port. The native port's name comes from the USB socket (`usbmodem1101`), so it changes when the board is plugged into another socket; the upload-mode name comes from the ESP32's serial number. This confirms the Step 2 serial-port change.
+
+**4. The interface with the Simulator** (`npm run tauri dev`, placeholder runtime):
+- Board card: "Arduino tools need attention. Arduino tools missing…" (expected with the placeholder; boards are listed through arduino-cli, so none appeared).
+- **Project folder:** `<current folder>/Documents/BMEG 420L`. Started from `npm`, that was the repository's `src-tauri/Documents/BMEG 420L`; started from Finder it would be `/Documents`, which can't be created. Confirms the app-data row of Step 2.
+- A Simulator recording ran smoothly and saved its `.bmeg`, `.csv` and metadata files. No application log was written.
+- **Show in folder:** "The file could not be shown in its folder. Show in folder is available only on Windows." Confirmed.
+- Copy CSV path worked ("CSV path copied"); the Ctrl+C hint appears only when the clipboard fails.
+- **⌘Q during a recording quit at once, with no prompt, and left an unfinished `….bmeg.part` with no metadata or CSV.** This is data loss, not a cosmetic difference: the quitting change in Step 2 is required before any Mac release.
+
+**5. Gatekeeper trial: pending.** It needs a built app bundle in a DMG, and its open question (whether tools the app extracts run without a prompt) needs Step 2's extraction fix first. The "Rosetta not installed" case can't be tried on this Mac, where Rosetta is already installed.
+
+## 4. Step 2: backend platform work
+
+All in `src-tauri/src/`. Group the macOS code in one platform helper module; each Windows branch is today's code, moved unchanged. `windows-sys` stays Windows-only. Likely macOS dependencies: `libc` (`killpg`, `renamex_np`, `statfs`), IOKit power-assertion bindings (or a `caffeinate` child) and `objc2-foundation` for the App Nap opt-out. Keep the dependency set small and pinned.
+
+| Area | What happens on macOS today | Change | Where |
+|---|---|---|---|
+| **App data folders** | Paths are built from `%LOCALAPPDATA%`, which macOS doesn't have: no application log; lab catalog and calibrations fall back to the temporary folder, which macOS purges; firmware job logs go to a relative folder (`/` when launched from Finder); the default Project folder becomes `/Documents/BMEG 420L` | One helper. Windows keeps today's paths. macOS uses Tauri's `app_local_data_dir`, `app_log_dir` and `document_dir` (default Project folder `~/Documents/BMEG 420L`) | `app_log.rs`, `profiles.rs`, `calibration.rs`, `firmware_workflow.rs`, `project_paths.rs` (`legacy_default_project_folder`, `known_documents_folder`) |
+| **Runtime location and path limit** | `RUNTIME_ROOT_LENGTH_LIMIT` (60) and `fits_compiler_limit` apply on every OS, so a username of about 13 or more characters fails with "path too long", and there is no fallback (the `%ProgramData%` fallback is a Windows stub) | Make the limit and the `%ProgramData%` fallback Windows-only. On macOS the runtime lives under the app data folder, with no length limit. Point arduino-cli's build cache (`ARDUINO_BUILD_CACHE_PATH`) and any inventory file inside the app's folders, so the app never writes to `~/Library/Arduino15` or `~/Library/Caches/arduino` (Step 1 result 2) | `arduino_runtime.rs` (`path_length`, `fits_compiler_limit`, `mod platform`) |
+| **Runtime extraction** | `extract_archive` writes files with `File::create` and never restores Unix permissions, so the extracted tools aren't executable. The runtime check requires `arduino-cli.exe` | Apply each entry's `unix_mode()`; platform-specific executable names; add a `platform` field to `arduino-runtime-manifest.json` and refuse a runtime built for another platform | `arduino_runtime.rs` (`extract_archive`, runtime validation), `resources/arduino-runtime-manifest.json` |
+| **Rosetta** | Not handled | On Apple Silicon, check before any compile that x86_64 tools can run (for example `arch -x86_64 /usr/bin/true`). If they can't, report "Arduino tools need Rosetta" with the install command (`softwareupdate --install-rosetta`), keep Restore's recovery path available, and never start a half-working compile | `arduino_runtime.rs`, `src/lib/messages.ts` |
+| **Child processes** | `ProcessTree` kills only arduino-cli; bossac, gcc and discovery tools started by it keep running, hold the output pipe (the 5-second output wait) and survive app exit | Start each command in its own process group (`process_group(0)`) and `killpg` the group on cancel, timeout, end of command and app exit | `arduino_cli.rs` (`ProcessTree`, `mod kill_on_close_job`) |
+| **Keep-awake** | `KeepAwakeGuard` does nothing, so the Mac can idle-sleep during a recording; PINGs stop and the firmware's 5-second host-command watchdog ends the recording | Hold an IOKit `PreventUserIdleSystemSleep` assertion for the recording, released on every exit path. Opt out of App Nap during recordings (`NSProcessInfo.beginActivity` with user-initiated and latency-critical options) so a hidden window doesn't throttle the PING and reader threads | `session.rs` (`KeepAwakeGuard`) |
+| **Show in folder** | `reveal_recording_file` returns "Show in folder is available only on Windows" | Run `/usr/bin/open -R <file>` | `lib.rs` (`reveal_recording_file`) |
+| **Startup-failure dialog** | `MessageBoxW` on Windows; nothing on macOS, so a failed launch is silent | A native alert (`osascript` or `NSAlert`) | `lib.rs` (startup failure path) |
+| **Move without replacing** | `move_without_replacing` uses `hard_link` + `remove_file`, which fails on exFAT/FAT32 USB sticks and some SMB shares, so a recording can't be finalized there | `renamex_np(from, to, RENAME_EXCL)` on APFS/HFS+, falling back to an exclusive-create copy, then remove | `recording.rs` (`move_without_replacing`) |
+| **Removable-volume check** | `is_on_fixed_local_volume` always returns true, so a missing Project folder on an unplugged USB drive is recreated on the boot disk under `/Volumes/<name>` | Use `statfs` flags (`MNT_LOCAL`, `MNT_REMOVABLE`) and refuse to create folders under `/Volumes/<name>` when that volume isn't mounted | `project_paths.rs` (`is_on_fixed_local_volume`) |
+| **Output folder parsing** | `checked_relative_output_folder` treats `\` as a filename character on macOS: `Lab6\Trial1` becomes one folder with a backslash in its name, and `..\outside` is accepted | Split on both `/` and `\`, check each part, build the path with `PathBuf::push`. Keep the stored form identical on both platforms (recording metadata), and keep the Windows reserved-name and character rules so recordings stay portable; reword "reserved by Windows" | `project_paths.rs` (`checked_relative_output_folder` and the join near it), `session.rs` (metadata) |
+| **Retry error codes** | Catalog writes retry on raw OS errors 5, 32 and 33 (Windows access denied, sharing and lock violations), which mean EIO, EPIPE and EDOM on macOS | Make those retries Windows-only | `profiles.rs` (retry helpers near `replace_file_once`) |
+| **Serial ports** | Each board appears twice (`cu` and `tty`), so `connected_uno_r4_ports` counts two boards and `ensure_single_uno_for_restore` refuses Restore. Port names are compared case-insensitively, like Windows `COMn` | Ignore `/dev/tty.*` everywhere the crate's port list is used; compare port names exactly off Windows | `firmware_workflow.rs` (`connected_uno_r4_ports`, `ensure_single_uno_for_restore`), `session.rs` (`usb_port_identity`, `diagnose_port_enumeration`), `lib.rs` (Start check) |
+| **Quitting** | Only `WindowEvent::CloseRequested` is handled. Cmd+Q exits without it, which skips "finish the recording before closing" and "no closing during a firmware restore" | Handle `RunEvent::ExitRequested` with `prevent_exit()` and route it through `handle_close_request` | `lib.rs` (`handle_close_request`, the event loop) |
+| **User-facing texts** | "COM port", "COM number", "File Explorer", "Windows account", `%LOCALAPPDATA%` hints | Platform-specific wording | `firmware_workflow.rs`, `lib.rs`, `arduino_runtime.rs` error texts |
+| **Runtime smoke example** | `examples/runtime_smoke.rs` isolates the compile by overriding `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP`, which macOS ignores; its guard against the real application folders returns early | Isolate with `HOME`, `TMPDIR` and arduino-cli's data and user overrides; make the guard work on macOS | `examples/runtime_smoke.rs` |
+
+Unchanged on macOS: `hidden_command` (no console windows to hide), `windows_subsystem` in `main.rs` (ignored), the `arduino-cli.yaml` writer (quoted `/` paths, offline), the native-USB shim, the `fs2` lock on `.rt.lock`, the USB IDs (VID `0x2341`, PID `0x006D` native, `0x1002` ESP32 bridge), the 921600 baud rate and all serial timeouts, and the timeout logic in `may_defer_ping_failure` (it checks `ErrorKind`, not Windows error numbers).
+
+### Tests
+
+- **Fix the three tests that fail on macOS today:** `project_paths::tests::output_folder_is_relative_and_can_be_nested` and `output_folder_rejects_names_windows_cannot_create` (they pass once parsing splits on `\`), and `session::tests::transient_windows_ping_timeout_with_current_samples_is_deferred` (build the error with `ErrorKind::TimedOut` instead of raw OS error 121).
+- **Fix tests that pass on macOS for the wrong reason**, for example `destination_is_created_under_the_project_folder`, which creates a folder literally named `Lab6\Trial1`.
+- **Add macOS counterparts for Windows-only tests:** the process-tree tests (with `/bin/sh -c 'sleep 30 & …'`), symlink handling in the Project folder, runtime extraction modes, the keep-awake assertion lifecycle, and the `cu`/`tty` filter.
+- Rust tests must pass on both CI jobs (Step 6). `cargo clippy -D warnings` on macOS will flag Windows-only `mut` and imports (for example in `hidden_command`); fix them with `cfg`, not `allow`.
+
+### Step 2 status (2026-12-08)
+
+Implemented on branch `macos-support`, not committed at the time of writing. A new `src-tauri/src/platform.rs` holds the shared differences; every Windows branch is the earlier code.
+
+**Done, with how it was checked on the Apple Silicon MacBook:**
+
+| Change | Check |
+|---|---|
+| App data under `~/Library/Application Support` (`WVU Bioinstrumentation Studio`, `WVU-BMEG/rt`, the same folder names as Windows); default Project folder `~/Documents/BMEG 420L` | Dev run: the Project folder showed `~/Documents/BMEG 420L`; the log was written in the app data folder |
+| Runtime: no length limit or `%ProgramData%` fallback off Windows; `arduino-cli` executable name; Unix permissions kept on extraction; build cache inside the runtime folder; Rosetta check before preparing or repairing | Unit tests (long root used as is, executable bit kept, build-cache line). The Rosetta message is untested: this Mac has Rosetta |
+| Arduino CLI commands in their own process group, ended on cancel, timeout, end of command and app exit | Three macOS tests with `/bin/sh` and a background `sleep`; they fail when the process group is removed |
+| Keep-awake and App Nap opt-out during recordings (`NSProcessInfo` activity) | `KEEP_AWAKE_ACTIVE` / `KEEP_AWAKE_RELEASED` around each recording in the log; `pmset -g assertions` not yet checked (Step 8) |
+| Show in folder with `open -R` | Dev run: Finder opened with the recording selected |
+| Native alert when the app cannot start (`osascript`) | Untested (needs a forced startup failure) |
+| Moving a finished recording without replacing: exclusive rename, then hard link, then copy | The existing recording test passes through the exclusive rename; the exFAT fallback is untested (Step 8) |
+| Removable-volume check: `/Volumes/…` and non-local file systems are not recreated | Untested (Step 8) |
+| Output folders: `\` and `/` both separate names; stored form unchanged | Unit tests; dev run: `Lab6\Trial1` created `Lab6/Trial1` |
+| Catalog retries on Windows error codes only | Code review |
+| Serial ports: `/dev/tty.*` left out everywhere the app lists ports | Unit test; Step 1 showed the duplicates |
+| ⌘Q: the application menu's Quit closes the window, so the close guard saves a recording first and refuses during a restore | Dev run: ⌘Q during a Simulator recording saved it completely (stop reason `ApplicationClose`), where Step 1 had left a `.part` file |
+| Port wording ("port" instead of "COM port") in two firmware texts; "macOS could not write…" | Code review |
+| `runtime_smoke` isolation with `HOME` and `TMPDIR`, and its guard against the real folders | Compiles; runs once a macOS runtime exists (Step 4) |
+
+**Decisions that differ from the table above:**
+- App data uses the same folder names as on Windows under `~/Library/Application Support`, not a folder named after the app identifier. A `LOCALAPPDATA` variable still overrides the location on macOS, for development runs.
+- Port names keep their case-insensitive comparison: macOS device names never differ only by case, so it is harmless.
+- The runtime manifest's platform field moves to Step 4, when a macOS runtime exists to carry it.
+
+**Known gaps:**
+- **Quit from the Dock menu, log out, restart and shut down** still end the app at once: tao (Tauri's window library) does not implement `applicationShouldTerminate`, so the app is not asked. A recording running then is left as a `.part` file, as on Windows when the computer shuts down. Fixing it means adding that delegate method; until then, document it for students.
+- **Windows is type-checked, not run.** `cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings` passes on the Mac (with a stand-in for `llvm-rc`, which only the Windows icon resource needs). Before merging, run the Windows CI job and the Windows tests.
+
+**Checks run:** `cargo fmt --check`; `cargo clippy --all-targets --locked -D warnings` for macOS and for `x86_64-pc-windows-msvc`; `cargo test --locked` on macOS (325 passed); `npm run build` and `npm test` (437 passed); `scripts/check_release_consistency.ps1`.
+
+## 5. Step 3: frontend
+
+`src/` has no platform detection today.
+
+- **Platform information.** Add one backend command that returns the platform (and, on macOS, the architecture and Rosetta state), or use `@tauri-apps/plugin-os`. If the plugin is used, its npm major.minor must match the crate, which `scripts/check_release_consistency.ps1` enforces. Keep the command and argument names aligned with the Rust side.
+- **Texts:**
+  - `src/lib/messages.ts`: "the COM number may have changed"; the `runtime_path_too_long` texts about the "Windows account" (Windows-only after Step 2); a new Rosetta message.
+  - `src/lib/components/AdvancedDetails.svelte`: "Windows error" becomes "OS error".
+  - `src/routes/+page.svelte` and `RecordingResultCard.svelte`: "File Explorer" becomes "Finder" on macOS.
+  - `src/lib/components/CopyButton.svelte`: "Ctrl+C" becomes "⌘C" on macOS.
+  - `src/lib/components/SessionCard.svelte`: the `Participant01\Trial03` placeholder uses the platform separator.
+- **Logic:**
+  - `effectiveRecordingFolder` in `src/lib/project-folder.ts` always joins with `\`; use the platform separator for display. The validation rules mirror `checked_relative_output_folder`; keep them in step with Step 2.
+  - `firmwareReadyOnPort` in `src/lib/board-controls.ts` uppercases port names; compare exactly off Windows.
+- **Fonts.** Add `-apple-system`/`system-ui` before `"Segoe UI"` and `ui-monospace` before `Consolas` in the font stacks (`+page.svelte`, `studio-form.css`, `RecordingResultCard.svelte`, `CopyButton.svelte`, `BoardPanel.svelte`).
+- **Tests.** Most `COM5` and `C:\…` values in tests are opaque fixtures and stay. Add macOS cases only where behavior differs (project folder joins and validation, port comparison, texts). `src/lib/release-config.test.ts` keeps its Windows assertions and gains assertions for the macOS bundle configuration (Step 5).
+
+## 6. Step 4: the macOS Arduino runtime
+
+- **Build script.** A macOS path that mirrors `scripts/build_arduino_runtime.ps1` (PowerShell 7 runs on macOS): pinned darwin downloads with SHA-256 from Step 1, core install, the same offline compile proof in an isolated profile, a deterministic ZIP **that records Unix modes**, and an inventory file like `release/arduino-runtime-4.inventory.txt`. The Windows script uses `robocopy`, Authenticode checks and Windows environment variables, so the macOS path needs its own copy and move steps.
+- **Code signatures.** Keep Arduino's binaries byte-identical when their signatures are valid. Ad-hoc sign (`codesign --sign -`) only an arm64 Mach-O that has no valid signature, **before** zipping and pinning, since that changes the archive bytes and hash. Record each binary's signature status in the inventory, as the Windows inventory records Authenticode status.
+- **Architectures.** Step 1 found separate arm64 and x86_64 builds for arduino-cli and the discovery, ctags and monitor tools, and x86_64-only builds of the compiler and bossac. Simplest: **one archive with the x86_64 builds of every tool**, pinned once; Apple Silicon runs all of them under Rosetta, which it needs for the compiler anyway. The alternative is two archives (native arm64 tools plus the x86_64 compiler and bossac for Apple Silicon; x86_64 for Intel), at the cost of a second pinned hash and the app choosing at run time. Decide before Step 4; merging the separate builds with `lipo` would change Arduino's binaries and their signatures, so don't.
+- **Release data:**
+  - `release/arduino-runtime-entries.json`: per-platform sections (or a separate macOS file) for required entries, tool folders, license files and removed tools.
+  - `release/release-manifest.json`: today `"platform": "windows-x64"` with one archive SHA-256; give each platform its own archive SHA-256.
+  - `src-tauri/resources/arduino-runtime-manifest.json`: add the platform (Step 2).
+  - Teach `scripts/check_release_consistency.ps1`, `scripts/audit_bundled_runtime_notices.ps1` and `scripts/check_third_party_sources.ps1` about the platforms.
+- **Licenses and sources.** Add the darwin binaries to `release/third-party-sources.json`: darwin build hints for the Go tools, and the host libraries statically linked into the darwin gcc build. Update `src-tauri/resources/licenses/BUNDLED_COMPONENTS.txt` and [Third-party notices](THIRD_PARTY_NOTICES.md). The 1.2.0 source bundle covers both platforms and is published with the installers, never later. Leave the frozen `release/third-party-sources-runtime3.json` alone.
+- **Windows runtime revision 4 stays byte-identical.** The macOS archive gets its own revision number. Archive the macOS ZIP in the private recovery archive, as for the Windows one.
+
+## 7. Step 5: packaging and unsigned distribution
+
+- **Configuration.** Add `src-tauri/tauri.macos.conf.json` (Tauri merges it on macOS): targets `app` and `dmg`; `bundle.macOS.minimumSystemVersion`; the macOS runtime ZIP in `resources`; `bundle.macOS.signingIdentity` set to `"-"` (ad-hoc); no entitlements unless testing proves one necessary. `tauri.conf.json` keeps its Windows settings unchanged. Regenerate `src-tauri/icons/icon.icns` with every size (`npm run tauri icon`).
+- **Universal build.** `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then `npm run tauri build -- --target universal-apple-darwin`. **Check** that the pinned toolchain in `rust-toolchain.toml` lists both targets.
+- **Check the signature, no notarization.** `codesign --verify --deep --strict` must pass on the app inside the DMG (ad-hoc signature intact after bundling and universal merge). There is no notarization or stapling, and no secrets to store.
+- **Release script.** A new `scripts/build_mac_release.ps1` that mirrors `scripts/build_student_release.ps1`: clean Git tree, consistency check, runtime hash and entries, notice audit, source bundle (or `-ThirdPartySourcesZip`), `npm ci`, `--locked`, and it stages only artifacts created by that run. Output in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg`, `SHA256SUMS.txt` (LF), and a build-info file that records the commit, tool versions, runtime and source-bundle hashes, and that the app is ad-hoc signed and not notarized.
+- **Install and uninstall.** Drag to Applications, then open it once through Open Anyway (Step 0). Per-user data in `~/Library/Application Support/edu.wvu.bioinstrumentationstudio` (the identifier in `tauri.conf.json`), recordings in the Project folder. Uninstall: drag the app to the Trash; data folders listed in the installation guide. No auto-updater, as on Windows.
+
+## 8. Step 6: continuous integration
+
+- **macOS job** in `.github/workflows/ci.yml` on `macos-latest` (arm64): release-consistency and third-party checks, `npm ci`, check, build and test, the placeholder runtime ZIP (with `zip`, or `Compress-Archive` in pwsh), and `cargo fmt`, check, test and clippy. Use `src-tauri/Cargo.toml`: the Windows job's `src-tauri\Cargo.toml` fails on macOS when passed to cargo.
+- **Intel.** Build the universal target in the macOS job so Intel compile errors show up. Runtime behavior on Intel is tested on the borrowed Intel Mac. **Uncertain:** availability of GitHub's Intel macOS runners by then.
+- **Release builds are made locally** by the maintainer, like the Windows release; CI only checks.
+- `.github/workflows/audit.yml`: reword the justification for the ignored `zip` advisories ("This Windows-only application…"), unless Step 2 of the dependency upgrade plan (`zip` 9.7) has already removed them.
+
+## 9. Step 7: documentation
+
+Update when the work lands, not before:
+
+- [README](../README.md): scope sentence, requirements (macOS version, Rosetta on Apple Silicon), port examples.
+- [AGENTS.md](../AGENTS.md): scope, invariants per platform (for example "`CREATE_NO_WINDOW` and the Windows GUI subsystem on Windows; process groups and the keep-awake assertion on macOS"), and the macOS release pipeline.
+- [SECURITY.md](../SECURITY.md): supported platforms and what to report.
+- [Installation](INSTALLATION.md): a new "Install on macOS" section (DMG, the Open Anyway steps with screenshots for the minimum and the latest macOS, checking `SHA256SUMS.txt`, Rosetta, data locations, uninstall).
+- [Student quick start](STUDENT_QUICK_START.md): the first-launch Open Anyway steps, Finder instead of File Explorer, `cu.usbmodem…` port names, the macOS backup location.
+- [Troubleshooting](TROUBLESHOOTING.md): "cannot be opened" / "damaged" messages on first launch, Rosetta missing, port busy on macOS, keeping the Mac awake (closing the lid sleeps it), USB-C hubs.
+- [Developer Guide](DEVELOPER_GUIDE.md): macOS prerequisites (Xcode Command Line Tools, Node 22, rustup, PowerShell 7), the dev sandbox on macOS (an app-data override instead of `LOCALAPPDATA`), and Safari Web Inspector instead of the WebView2 remote-debugging section.
+- [Architecture](ARCHITECTURE.md): the platform module, process groups, the keep-awake assertion.
+- [Release checklist](RELEASE_CHECKLIST.md): macOS packaging, the ad-hoc signature check, and the macOS hardware acceptance from Step 8.
+- [Third-party notices](THIRD_PARTY_NOTICES.md) and the issue templates in `.github/ISSUE_TEMPLATE/` (operating system and version fields, installer type).
+
+## 10. Step 8: hardware testing on macOS
+
+Mirror [Release checklist: Hardware acceptance](RELEASE_CHECKLIST.md#hardware-acceptance) and the [handoff's hardware checklist](AGENT_HANDOFF.md#hardware-verification-checklist) item for item, with the release macOS build (ad-hoc signed DMG), the real macOS runtime and an Arduino UNO R4 WiFi. Use one application and one serial owner at a time.
+
+**Where to run it.** The full list on **Apple Silicon** (the IT-lent MacBook) and on **Intel**, on the minimum and the latest supported macOS, from a **standard (non-administrator) account**.
+
+**Record per run:** macOS version, architecture, Rosetta state, app build, macOS runtime revision, restore-job source hash, result.
+
+### Substitutions for Windows-specific items
+
+| Windows item | macOS version |
+|---|---|
+| `powercfg /requests` shows the app's request during a recording | `pmset -g assertions` shows the app's assertion during a recording, and not after Stop |
+| `%ProgramData%` fallback on a long profile name | A long username and a home path with a space: the runtime extracts and Restore compiles |
+| `COMx` in the expected texts | `/dev/cu.usbmodem…` |
+| No external console windows | No Terminal windows and no extra Dock icons for the Arduino tools |
+
+### macOS-only items
+
+1. **First launch from a downloaded DMG** on a Mac that has never run the app, from an administrator and from a standard account: macOS blocks the first open; **Open Anyway** in Privacy & Security opens it; later launches open normally; the student instructions match what the screens say. Never a "damaged" message (that would mean a broken ad-hoc signature). The Arduino tools the app extracts run without further prompts. Repeat after installing a newer version over the old one.
+2. **Rosetta not installed** (Apple Silicon): the app explains how to install it before Restore and keeps the recovery path available; after installing Rosetta, Restore works.
+3. **Offline restore** on both architectures, network off: the log shows the macOS runtime revision, CLI and core `1.6.0`, and the reference `.ino` SHA-256 from `release/release-manifest.json`.
+4. **One board appears once** (no `cu`/`tty` duplicate), and Restore with two boards connected is still refused.
+5. **Port busy:** with the Arduino IDE Serial Monitor on macOS holding the port, Verify reports Port busy and a Ready board stays Ready.
+6. **Double-reset countdown:** the board leaves as PID `0x006D`, comes back as `0x1002`, then returns as `0x006D`, possibly with a new `cu.usbmodem` name.
+7. **Cmd+Q** during a recording finishes the recording as closing the window does; during a Restore, quitting is refused. Afterwards `ps` shows no `arduino-cli`, `bossac` or `arm-none-eabi-*` processes.
+8. **Sleep and App Nap:** a 10-minute recording on battery with the display allowed to sleep, and one with the window minimized or hidden: no faults, no missing sequences, rate within 1%.
+9. **USB-C:** a direct USB-C to USB-C cable, and through a common USB-C hub or adapter.
+10. **Storage:** a Project folder on an exFAT USB stick finalizes recordings; with the stick unplugged, the app does not recreate the folder on the boot disk.
+11. **Show in folder** opens Finder with the recording selected.
+12. **Cross-platform:** a board restored on macOS is Ready on a Windows 1.2 computer and the reverse; a recording made on macOS opens and plots like the same lab recorded on Windows; Output folders typed with `\` or `/` give the same folder layout.
+13. **Timing parity on both architectures:** LED-sequenced and legacy pulse ox at 1000 µs (and legacy at 250 µs), six channels at 1 kHz for 10 minutes, the per-state, settle and skip criteria, the 30-minute hardware-watchdog runs (recording and idle), and D4/D5/D6 safe LOW after Stop, a fault and a killed app process (5-second watchdog), checked with the logic analyzer on D5/D6.
+
+The rest of the list (ECG completeness, Stop reason, unplug mid-recording, clean first Start, firmware rollout, lab migrations, responsive window) runs unchanged.
+
+## 11. Step 9: release and course rollout
+
+- Release **1.2.0** for Windows and macOS from one tagged commit. Shared code changed, so repeat the **Windows** hardware acceptance too.
+- Release notes: macOS requirements (minimum version, Rosetta on Apple Silicon), that the DMG is not notarized and needs Open Anyway on first launch, how to check `SHA256SUMS.txt`, and where Mac data lives.
+- Course instructions for Mac students (download, first launch, Rosetta, Restore).
+- The firmware rollout rule is unchanged: same build ID on both platforms; update every computer that connects to course boards before restoring boards.
+
+## 12. Open risks
+
+- **Rosetta dependency.** gcc `7-2017q4` has no arm64 macOS build, so Apple Silicon needs Rosetta 2. Apple has announced that Rosetta will be phased out in a future macOS; a later Renesas core with arm64 tools would remove the dependency, but changing the core changes the firmware toolchain and needs its own review.
+- **Unsigned distribution.** Apple keeps tightening Gatekeeper (macOS 15 removed the Control-click bypass); a future macOS could make unnotarized apps harder to open. Managed Macs may block them outright. Students may take the warning for a broken app, which adds support questions. If that happens, signing can be added without changing the app: WVU could enroll as an organization under Apple's membership fee waiver for accredited educational institutions (needs WVU's D-U-N-S number and approval), then add notarization to Step 5 and switch the runtime's binaries to Developer ID signatures.
+- **Extracted tools and Gatekeeper.** Expected to run without prompts because the app writes them itself; Step 1's trial confirms it before Step 4.
+- **Intel coverage.** Needs a borrowed Intel Mac; CI may not have Intel runners.
+- **WKWebView differences.** Rendering and live-plot performance (uPlot at 1 kHz) are only known after testing on macOS; WebView2-specific debugging tools don't apply.

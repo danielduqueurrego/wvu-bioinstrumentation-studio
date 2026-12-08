@@ -397,8 +397,7 @@ pub struct CalibrationStore {
 
 impl Default for CalibrationStore {
     fn default() -> Self {
-        let root = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
+        let root = crate::platform::local_app_data_root()
             .unwrap_or_else(std::env::temp_dir)
             .join("WVU Bioinstrumentation Studio")
             .join("calibrations");

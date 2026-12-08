@@ -8,7 +8,10 @@
 //! HTTP(S) traffic goes to a dead proxy. It never uploads anything and never
 //! touches the real `%LOCALAPPDATA%\WVU-BMEG\rt` or application data:
 //! LOCALAPPDATA, APPDATA, TEMP and TMP point into the scratch folder, so the
-//! Arduino build cache and the application log stay there too.
+//! Arduino build cache and the application log stay there too. On macOS HOME
+//! and TMPDIR also point there (Arduino CLI's own folders are under
+//! `~/Library`), and the runtime's configuration keeps the build cache in the
+//! runtime folder.
 //!
 //! Usage (from the repository root):
 //!   cargo run --manifest-path src-tauri/Cargo.toml --example runtime_smoke -- <scratch folder>
@@ -119,6 +122,32 @@ fn parse_options() -> Result<Options, String> {
 }
 
 /// The real application folders this tool must never write to.
+#[cfg(not(windows))]
+fn refuse_real_application_folders(scratch: &Path) -> Result<(), String> {
+    let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let library = home.join("Library");
+    let support = library.join("Application Support");
+    for protected in [
+        support.join("WVU-BMEG"),
+        support.join("WVU Bioinstrumentation Studio"),
+        library.join("Arduino15"),
+        library.join("Caches").join("arduino"),
+    ] {
+        if scratch.starts_with(&protected) {
+            return Err(format!(
+                "{} is inside {}; use a separate scratch folder.",
+                scratch.display(),
+                protected.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The real application folders this tool must never write to.
+#[cfg(windows)]
 fn refuse_real_application_folders(scratch: &Path) -> Result<(), String> {
     let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
         return Ok(());
@@ -177,6 +206,11 @@ fn run(options: &Options) -> Result<(), String> {
         env::set_var(name, value);
     }
     env::remove_var("NO_PROXY");
+    #[cfg(not(windows))]
+    {
+        env::set_var("HOME", &home);
+        env::set_var("TMPDIR", &temp);
+    }
     println!("Scratch folder: {}", options.scratch.display());
     println!("Archive: {}", options.archive.display());
     println!(
