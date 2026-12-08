@@ -6,7 +6,7 @@
       "resources/arduino-runtime-manifest-macos.json": "resources/arduino-runtime-manifest.json",
       "resources/licenses/LICENSE.txt": "resources/licenses/LICENSE.txt",
       "resources/licenses/NOTICE.txt": "resources/licenses/NOTICE.txt",
-      "resources/licenses/BUNDLED_COMPONENTS.txt": "resources/licenses/BUNDLED_COMPONENTS.txt",
+      "resources/licenses/BUNDLED_COMPONENTS-macos.txt": "resources/licenses/BUNDLED_COMPONENTS.txt",
       "resources/licenses/bossac-LICENSE.txt": "resources/licenses/bossac-LICENSE.txt"
     }
   }

@@ -4,14 +4,17 @@ Builds the corresponding-source bundle for the GPL/LGPL third-party tools in
 WVU Bioinstrumentation Studio's offline Arduino runtime.
 
 .DESCRIPTION
-The Windows installers carry resources\arduino-runtime.zip, which holds
-Arduino CLI, Arduino's discovery and monitor tools, ctags, the GNU Arm
-toolchain and the Arduino UNO R4 core (and, up to runtime revision 3, OpenOCD
-and dfu-util). Several are GPL or LGPL programs. This script assembles their
-source into one ZIP that is published beside the installers. It never changes
-the repository, except that -RecordHashes rewrites the -Manifest it is given.
+The Windows installers and the macOS disk image carry
+resources/arduino-runtime.zip, which holds Arduino CLI, Arduino's discovery
+and monitor tools, ctags, the GNU Arm toolchain and the Arduino UNO R4 core
+(and, up to Windows runtime revision 3, OpenOCD and dfu-util). Several are GPL
+or LGPL programs. This script assembles their source into one ZIP that is
+published beside the installers. It runs on Windows and macOS. It never
+changes the repository, except that -RecordHashes rewrites the -Manifest it
+is given.
 
 The input is a manifest (release/third-party-sources.json for the current
+Windows runtime, release/third-party-sources-macos.json for the macOS
 runtime, release/third-party-sources-runtime3.json for releases 1.0.0-1.0.2).
 Every text in the bundle's README.txt that depends on a particular runtime
 comes from the manifest: the project description, the components and their
@@ -44,7 +47,8 @@ For each component the script:
     and packs it as <id>-<version>-vendor.zip (entries under vendor/).
  6. With -Runtime (an extracted runtime folder or a runtime ZIP, read only),
     checks that every bundled path exists, that the runtime is the one the
-    manifest names, and, for go_binaries, that each executable's embedded Go
+    manifest names (archive SHA-256, versions, revision and, for macOS,
+    applies_to.runtime_platform), and, for go_binaries, that each executable's embedded Go
     build information names git.commit with vcs.modified=false and links only
     modules whose version and h1: hash appear in the tag's go.sum and in
     vendor/modules.txt.
@@ -106,7 +110,8 @@ its vendor pins (file count, files_sha256, modules_txt_sha256, modules); and
 there must be no other file.
 
 .PARAMETER WorkRoot
-Parent folder of the run folders. Default C:\wvu-srcbuild. The script marks
+Parent folder of the run folders. Default C:\wvu-srcbuild on Windows,
+~/wvu-srcbuild on macOS. The script marks
 the folder it creates (file .wvu-third-party-sources) and refuses a
 non-empty folder without that marker. Keep it short: Go module paths below it
 are long.
@@ -134,7 +139,8 @@ Optional extracted runtime folder or runtime ZIP to cross-check (read only).
 
 .PARAMETER GoExe
 Go executable used for vendoring and for reading build information.
-Default: go.exe on PATH, else C:\Program Files\Go\bin\go.exe.
+Default: go.exe (macOS: go) on PATH, else C:\Program Files\Go\bin\go.exe
+(macOS: /usr/local/go/bin/go).
 
 .PARAMETER Force
 Replace an existing <BundleName>.zip and .sha256 in -OutputDir.
@@ -167,7 +173,7 @@ param(
   [switch]$RecordHashes,
   [switch]$ValidateOnly,
   [string]$VerifyBundle,
-  [string]$WorkRoot = 'C:\wvu-srcbuild',
+  [string]$WorkRoot = $(if ($IsWindows) { 'C:\wvu-srcbuild' } else { Join-Path $HOME 'wvu-srcbuild' }),
   [switch]$Clean,
   [switch]$KeepRunFolder,
   [string]$DownloadCache,
@@ -242,9 +248,10 @@ function New-EmptyDirectory {
 
 function Test-PathInside {
   param([string]$Child, [string]$Parent)
-  $c = [IO.Path]::GetFullPath($Child).TrimEnd('\')
-  $p = [IO.Path]::GetFullPath($Parent).TrimEnd('\')
-  return ($c -ieq $p) -or $c.StartsWith("$p\", [StringComparison]::OrdinalIgnoreCase)
+  $separator = [IO.Path]::DirectorySeparatorChar
+  $c = [IO.Path]::GetFullPath($Child).TrimEnd('\', '/')
+  $p = [IO.Path]::GetFullPath($Parent).TrimEnd('\', '/')
+  return ($c -ieq $p) -or $c.StartsWith("$p$separator", [StringComparison]::OrdinalIgnoreCase)
 }
 
 # Downloads one URL into a new, empty folder. Retries a failed transfer twice.
@@ -370,7 +377,7 @@ function Expand-TarGz {
         $name = $entry.Name
         if ($name.StartsWith('/') -or $name.Contains(':') -or $name.Contains('\') -or ($name -split '/') -contains '..') { throw "Unsafe tar entry name: $name" }
         $target = [IO.Path]::GetFullPath((Join-Path $root $name.TrimEnd('/').Replace('/', '\')))
-        if (-not $target.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) { throw "Tar entry escapes the folder: $name" }
+        if (-not $target.StartsWith("$root$([IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) { throw "Tar entry escapes the folder: $name" }
         switch ($type) {
           'Directory' { [IO.Directory]::CreateDirectory($target) | Out-Null }
           { $_ -in @('RegularFile', 'V7RegularFile', 'ContiguousFile') } {
@@ -729,6 +736,12 @@ function Test-SourcesManifest {
   }
   $archiveSha = Get-Field $applies 'runtime_archive_sha256'
   if ($archiveSha -and -not (& $isHex64 $archiveSha)) { $problems.Add('applies_to.runtime_archive_sha256 is not a lowercase SHA-256.') }
+  # Optional, for a runtime other than Windows': the platform its
+  # runtime-manifest.json names, and the system its installers are for.
+  $runtimePlatform = Get-Field $applies 'runtime_platform'
+  if ($null -ne $runtimePlatform -and "$runtimePlatform" -notmatch '^[a-z0-9]+-[a-z0-9_]+$') { $problems.Add("applies_to.runtime_platform '$runtimePlatform' is malformed (for example macos-x86_64).") }
+  $installerPlatform = Get-Field $applies 'installer_platform'
+  if ($null -ne $installerPlatform -and "$installerPlatform" -cnotin @('Windows', 'macOS')) { $problems.Add("applies_to.installer_platform must be Windows or macOS, not '$installerPlatform'.") }
 
   $components = @(Get-Field $Data 'components' @())
   if ($components.Count -eq 0) { $problems.Add('components is empty.') }
@@ -918,8 +931,9 @@ $hasGo = @($components | Where-Object { Get-Field $_ 'go_vendored' $false }).Cou
 $goToolchain = Get-Field $manifestData 'go_toolchain' ''
 
 if (-not $GoExe) {
-  $onPath = Get-Command go.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  $GoExe = if ($onPath) { $onPath.Source } else { 'C:\Program Files\Go\bin\go.exe' }
+  $goName = if ($IsWindows) { 'go.exe' } else { 'go' }
+  $onPath = Get-Command $goName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  $GoExe = if ($onPath) { $onPath.Source } elseif ($IsWindows) { 'C:\Program Files\Go\bin\go.exe' } else { '/usr/local/go/bin/go' }
 } else {
   $GoExe = Resolve-FullPath $GoExe
 }
@@ -934,11 +948,21 @@ if ($Runtime) { $Runtime = Resolve-FullPath $Runtime }
 $script:DownloadCachePath = if ($DownloadCache) { Resolve-FullPath $DownloadCache } else { $null }
 if ($GoModCache) { $GoModCache = Resolve-FullPath $GoModCache }
 if ([IO.Path]::GetPathRoot($WorkRoot).TrimEnd('\') -eq $WorkRoot) { throw "-WorkRoot must not be a drive root: $WorkRoot" }
-foreach ($protected in @(
+# The application's data, its extracted runtime and Arduino's own folders.
+$protectedFolders = if ($IsWindows) {
+  @(
     (Join-Path $env:LOCALAPPDATA 'WVU-BMEG'),
     (Join-Path $env:LOCALAPPDATA 'WVU Bioinstrumentation Studio'),
     (Join-Path $env:LOCALAPPDATA 'Arduino15'),
-    (Join-Path $env:LOCALAPPDATA 'arduino'))) {
+    (Join-Path $env:LOCALAPPDATA 'arduino'))
+} else {
+  @(
+    (Join-Path $HOME 'Library/Application Support/WVU-BMEG'),
+    (Join-Path $HOME 'Library/Application Support/WVU Bioinstrumentation Studio'),
+    (Join-Path $HOME 'Library/Arduino15'),
+    (Join-Path $HOME 'Library/Caches/arduino'))
+}
+foreach ($protected in $protectedFolders) {
   foreach ($path in @($WorkRoot, $OutputDir, $script:DownloadCachePath, $GoModCache)) {
     if (-not $path) { continue }
     if ((Test-PathInside $path $protected) -or (Test-PathInside $protected $path)) { throw "Refusing to write in or above $protected ($path)." }
@@ -1050,7 +1074,13 @@ try {
         throw "Runtime $($pair[0]) is '$($runtimeManifest[$pair[0]])'; the manifest names '$expected'."
       }
     }
-    $verification.Add("runtime-manifest.json: bundle_revision $($runtimeManifest.bundle_revision), arduino_cli $($runtimeManifest.arduino_cli), renesas_uno_core $($runtimeManifest.renesas_uno_core)")
+    # A macOS runtime names its platform; a Windows runtime has none.
+    $expectedPlatform = "$(Get-Field $appliesTo 'runtime_platform' '')"
+    if ("$($runtimeManifest['platform'])" -cne $expectedPlatform) {
+      throw "Runtime platform is '$($runtimeManifest['platform'])'; the manifest names '$expectedPlatform'."
+    }
+    $platformText = if ($expectedPlatform) { ", platform $expectedPlatform" } else { '' }
+    $verification.Add("runtime-manifest.json: bundle_revision $($runtimeManifest.bundle_revision), arduino_cli $($runtimeManifest.arduino_cli), renesas_uno_core $($runtimeManifest.renesas_uno_core)$platformText")
   }
 
   foreach ($c in $components) {
@@ -1246,7 +1276,7 @@ try {
   $r.Add('1. What this bundle is for')
   $r.Add('--------------------------')
   $purpose = "$projectName is $($project.description). Its own code is licensed under $($project.license); its source is at $($project.url). " +
-    'Its Windows installers also carry an offline Arduino runtime made of third-party programs under their own licenses. Several of those programs are licensed under the GNU GPL or the GNU LGPL, which entitle you to their corresponding source code. ' +
+    "Its $(Get-Field $appliesTo 'installer_platform' 'Windows') installers also carry an offline Arduino runtime made of third-party programs under their own licenses. Several of those programs are licensed under the GNU GPL or the GNU LGPL, which entitle you to their corresponding source code. " +
     'This bundle provides that source'
   if ($licenseOnly.Count -gt 0) {
     $purpose += ", plus the license of each component for which no source is required ($(@($licenseOnly | ForEach-Object { "$($_.component) $($_.version)" }) -join '; '))"

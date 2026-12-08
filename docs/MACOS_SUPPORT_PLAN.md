@@ -1,6 +1,6 @@
 # macOS support plan
 
-**Status: Step 1 done (except the Gatekeeper trial); Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 built and hardware-tested; its license and source review is open. Steps 5 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+**Status: Step 1 done (except the Gatekeeper trial); Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Steps 5 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
 
 Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
 
@@ -211,12 +211,12 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
   - `release/release-manifest.json`: today `"platform": "windows-x64"` with one archive SHA-256; give each platform its own archive SHA-256.
   - `src-tauri/resources/arduino-runtime-manifest.json`: add the platform (Step 2).
   - Teach `scripts/check_release_consistency.ps1`, `scripts/audit_bundled_runtime_notices.ps1` and `scripts/check_third_party_sources.ps1` about the platforms.
-- **Licenses and sources.** Add the darwin binaries to `release/third-party-sources.json`: darwin build hints for the Go tools, and the host libraries statically linked into the darwin gcc build. Update `src-tauri/resources/licenses/BUNDLED_COMPONENTS.txt` and [Third-party notices](THIRD_PARTY_NOTICES.md). The 1.2.0 source bundle covers both platforms and is published with the installers, never later. Leave the frozen `release/third-party-sources-runtime3.json` alone.
+- **Licenses and sources.** Describe the darwin binaries: darwin build hints for the Go tools, and the host libraries statically linked into the darwin gcc build. A macOS notice beside `src-tauri/resources/licenses/BUNDLED_COMPONENTS.txt`, and [Third-party notices](THIRD_PARTY_NOTICES.md). 1.2.0 publishes the source for both platforms with the installers, never later. Leave the frozen `release/third-party-sources-runtime3.json` alone.
 - **Windows runtime revision 4 stays byte-identical.** The macOS archive gets its own revision number. Archive the macOS ZIP in the private recovery archive, as for the Windows one.
 
 ### Step 4 status (2026-12-08)
 
-**Built and tested; the license and source review is still open** (below). The archive is not in Git, like the Windows one; the reviewed copy is kept outside the repository and belongs in the private recovery archive.
+**Done.** Built, tested on hardware, and its license and source review is complete (see *License and source review* below). The archive is not in Git, like the Windows one; the reviewed copy is kept outside the repository and belongs in the private recovery archive.
 
 **Decision:** one archive with the **x86_64 build of every tool** (platform `macos-x86_64`). The build runs the x86_64 Arduino CLI, which installs the x86_64 tools; Intel Macs run them natively and Apple Silicon under Rosetta 2, which the compiler and bossac need anyway. No binary is re-signed or merged with `lipo`.
 
@@ -228,7 +228,7 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - `scripts/check_release_consistency.ps1` checks the macOS manifest, entries file, Rust platform, pinned SHA-256 against the inventory, and the resource mapping.
 - `examples/runtime_smoke.rs` defaults to the macOS archive and manifest on macOS.
 
-**The archive (revision 1):** SHA-256 `49a975afb4137d89ea465873251a5ee41c85af052e6115505b0396de25b546f1`, 198,499,523 bytes, 6,704 entries (749 MB extracted), built on 2026-12-08 on Apple Silicon (macOS 27.2.1, PowerShell 7.7.0, .NET 11.0.0). A second ZIP from the same folder was identical. 61 Mach-O files, all x86_64 only: arduino-cli and mdns-discovery carry Arduino's Developer ID signature (team `7KT7ZWMCJT`), ctags an ad-hoc signature, the other 58 none (x86_64 code may be unsigned). openocd and dfu-util removed after the offline proof passed without them.
+**The archive (revision 1):** SHA-256 `49a975afb4137d89ea465873251a5ee41c85af052e6115505b0396de25b546f1`, 198,499,375 bytes, 6,704 entries (749 MB extracted), built on 2026-12-08 on Apple Silicon (macOS 27.2.1, PowerShell 7.7.0, .NET 11.0.0). A second ZIP from the same folder was identical. 61 Mach-O files, all x86_64 only: arduino-cli and mdns-discovery carry Arduino's Developer ID signature (team `7KT7ZWMCJT`), ctags an ad-hoc signature, the other 58 none (x86_64 code may be unsigned). openocd and dfu-util removed after the offline proof passed without them.
 
 **Checks run:**
 - Three offline proofs in the build (all tools, without the unused tools, the finished archive): compile 60,200 bytes of flash (22%), 12,344 bytes of RAM (37%), in about 28 s under Rosetta; board details resolve an executable bossac inside the runtime; nothing downloaded or changed; nothing written outside the runtime folder (the macOS `arduino-cli.yaml` keeps the build folder and core cache in `<runtime>/build-cache`).
@@ -236,11 +236,56 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - **Hardware, dev app on Apple Silicon:** the app extracted the runtime to `~/Library/Application Support/WVU-BMEG/rt`; Restore WVU Firmware compiled (27.8 s, 60,120 bytes), uploaded through the ESP32 bridge (`/dev/cu.usbmodemF412FA68D79C2`, 7.3 s, after a double RESET) and verified the board on `/dev/cu.usbmodem1101` (HELLO build `0x00010007`, device `0x554E4F34`, 3 valid frames, no CRC failures; restore job source hash `86221c10…`). A Hardware recording then ran at 1 kHz (6,860 samples in 6.9 s, stop confirmed). No Arduino tool process was left running, and nothing appeared in `~/Library/Arduino15` or `~/Library/Caches/arduino`.
 - `cargo test` (327 passed), Clippy for macOS and the Windows target, `npm test` (442 passed), release consistency (also with a deliberately wrong revision, which it reported).
 
-**Still open in Step 4 — licenses and sources.** No macOS archive or Mac app may be distributed before this is done:
-- `release/third-party-sources.json` describes the Windows binaries (bundled paths with `.exe`, Windows download URLs, Go build hints with `GOOS=windows`, the Windows toolchain's host libraries). The macOS archive needs the same review for its darwin downloads: build information embedded in each Go program, the darwin download URLs and SHA-256 values, and the toolchain's host libraries.
-- The macOS compiler's `share/doc/gcc-arm-none-eabi/license.txt` differs from the Windows one (SHA-256 `2da9093e…`, 542,418 bytes). It lists Binutils/GDB, Expat, GCC, GMP, isl, **libelf**, libiconv, MPC, MPFR, Newlib/libgloss and zlib. `arm-none-eabi-gcc` and `-gdb` link macOS's own `/usr/lib/libiconv.2.dylib` (and gdb `/usr/lib/libncurses.5.4.dylib`), so GNU libiconv may not be linked statically on macOS, while libelf (not shipped on Windows) may be. Which host libraries each Mach-O links statically has to be established, as was done for Windows.
-- `src-tauri/resources/licenses/BUNDLED_COMPONENTS.txt` is written for Windows (`.exe` paths, `%LOCALAPPDATA%`, DPInst, WebView2). The Mac app needs its own notice; `tauri.macos.conf.json` currently installs the Windows text, which is acceptable for development only.
-- `scripts/audit_bundled_runtime_notices.ps1`, `scripts/check_third_party_sources.ps1` and `scripts/build_third_party_sources.ps1` know only the Windows files.
+**License and source review (2026-12-08).** Every Mach-O program was examined (`otool -L`, `nm`, `strings`, `go version -m`, `lipo`, `codesign`), and the result is recorded in machine-checked files:
+
+- **`release/third-party-sources-macos.json`**, the macOS counterpart of `release/third-party-sources.json`. It uses the same source tarballs, tags, commits and vendored Go modules, because the macOS programs come from the same tags. It also records:
+  - macOS paths (no `.exe`)
+  - the darwin download URLs and SHA-256 values from the signed package index
+  - each Go program's darwin build information: arduino-cli and serial-discovery are built with cgo (Windows: arduino-cli without), and the build dates differ by seconds
+  - macOS build directions
+  - `applies_to` for revision 1, with the new optional fields `runtime_platform` and `installer_platform`
+  - openocd and dfu-util as removed components that no macOS runtime has shipped
+
+  The bundle is `WVU-Bioinstrumentation-Studio-1.2.0-macOS-third-party-sources`, published beside the Windows bundle. Separate bundles keep each manifest tied to one pinned runtime; most of their content is the same.
+- **Host libraries of the macOS toolchain**, established per program:
+  - GMP, MPFR, MPC and isl are statically linked in cc1, cc1plus and lto1.
+  - GDB and gdb-py also link GMP and MPFR statically (on Windows only the compilers do), plus Expat.
+  - zlib 1.2.8 is in Binutils and GDB.
+  - cc1, cc1plus and lto1 also carry zlib 1.2.11. That is GCC's in-tree copy (`zlib/zlib.h` in Arm's `gcc.tar.bz2`), already covered by the GCC source.
+  - **GNU libiconv is not linked:** every program imports macOS's `/usr/lib/libiconv.2.dylib`, and Arm's `build-prerequisites.sh` builds libiconv only for MinGW. The macOS manifest therefore has no libiconv component. Its notes say so.
+  - **libelf is not linked** (`_elf_begin` in `as` is gas's own function).
+  - gdb-py loads macOS's Python 2.7 framework, which current macOS no longer has; the app never runs GDB.
+  - Arm's scripts build natively on a Mac (`BUILD=x86_64-apple-darwin10`, package suffix `-mac`), which matches the `-v` output of the shipped compiler.
+- **Other programs:**
+  - dfu-discovery links libusb 1.0.26 statically, built with osxcross per its `DistTasks.yml` `macOS_64bit` task.
+  - arduino-cli, serial-discovery and dfu-discovery are built in the golang-crossbuild darwin images.
+  - ctags is built by `.github/workflows/build.yml` at the tag on a macOS runner with clang.
+  - bossac is BSD-licensed, so its license alone is enough; the binary reports `1.9.1-arduino2-3-g37600d1`.
+  - All of them link only system libraries and frameworks.
+- **`src-tauri/resources/licenses/BUNDLED_COMPONENTS-macos.txt`**: paths without `.exe`, the `~/Library` location, Rosetta, the macOS bundle name, DPInst described as Windows files never run on macOS, and no WebView2 section. `tauri.macos.conf.json` installs it as `BUNDLED_COMPONENTS.txt`; the Windows installer's explicit resource list does not include it.
+- **Scripts.**
+  - `check_third_party_sources.ps1` validates the macOS manifest and checks its coverage of the macOS runtime manifest, entries file and pinned SHA-256 with the same rules as for Windows. It also checks the platform and refuses `.exe` paths. Each new rule was tried against a deliberately broken copy and reported it.
+  - `audit_bundled_runtime_notices.ps1` has `-NoticeFile`. For a runtime with a platform, it requires the notice to name the platform and no Windows program apart from DPInst. It also compares the archive's platform with the entries file.
+  - `build_third_party_sources.ps1` now runs on macOS:
+    - It finds Go by platform.
+    - Its default work root is `~/wvu-srcbuild`.
+    - It protects the macOS data folders.
+    - Its path-containment and tar-escape checks are no longer tied to `\`.
+    - With `-Runtime`, it checks `applies_to.runtime_platform`.
+    - It takes the README's installer wording from `installer_platform`.
+  - `check_release_consistency.ps1` also checks the notice mapping.
+  - [Third-party notices](THIRD_PARTY_NOTICES.md) has a macOS runtime section.
+- **Source bundle built and verified on this Mac** with go1.27.4 and `-Runtime` against the real revision-1 archive:
+  - Every download matched its pin, and every GitHub archive its commit.
+  - The five vendor trees matched the Windows pins.
+  - All five darwin Go programs report their tag's commit and `vcs.modified=false`. Their linked modules (arduino-cli 73) are all in `vendor/modules.txt` and `go.sum` with the same `h1:` hash.
+  - Every bundled path is present.
+  - `-VerifyBundle` passed.
+  - Two more runs from the final manifest (from a verified download cache) produced identical bundles: SHA-256 `ade5586ff6322cb30f95b5411f44eb28a61c902caead8caf39a219aa91c62f25`, 274,285,020 bytes.
+
+  The bundle and its `.sha256` are kept outside the repository; rebuild them for the release.
+
+**Before the 1.2.0 release** (Step 9): if the version or the macOS runtime changes, update `applies_to` (app version, DMG name, revision, SHA-256) and rebuild the bundle. The Windows manifest still names 1.1.0; if 1.2.0 keeps Windows revision 4, add 1.2.0 to its `app_versions` and publish its bundle again under the 1.2.0 name. [Developer guide](DEVELOPER_GUIDE.md) and [Release checklist](RELEASE_CHECKLIST.md) commands for the macOS manifest and audit belong to Step 7.
 
 **Found on the way (not specific to macOS):** with Cargo 1.100's build-directory layout (`target/debug/build/<crate>/<hash>/out`), tauri-build 2.6.3 copies development resources to `target/debug/build/resources`, while a development run reads `target/debug/resources`. A development build therefore reports "Arduino tools missing" (Step 1 saw this); release bundles are not affected. Workaround used here: a symbolic link `target/debug/resources -> build/resources`. The same guess places `WebView2Loader.dll` on Windows. Check again after the Tauri upgrade (dependency upgrade plan, Step 1).
 

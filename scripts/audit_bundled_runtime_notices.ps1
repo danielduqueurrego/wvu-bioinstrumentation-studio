@@ -19,9 +19,15 @@ checks that the runtime archive:
   discovery tools' license files.
 
 It also checks the installed notices in src-tauri/resources/licenses:
-BUNDLED_COMPONENTS.txt must name the Arduino CLI, the core, every tool
-version and the source-request form, and bossac-LICENSE.txt must be the
-reviewed BOSSA license. It changes nothing.
+BUNDLED_COMPONENTS.txt (or -NoticeFile) must name the Arduino CLI, the core,
+every tool version, the runtime's platform when it has one, and the
+source-request form, and bossac-LICENSE.txt must be the reviewed BOSSA
+license. It changes nothing.
+
+For the macOS runtime:
+  -ArchivePath src-tauri/resources/arduino-runtime-macos.zip
+  -EntriesPath release/arduino-runtime-entries-macos.json
+  -NoticeFile BUNDLED_COMPONENTS-macos.txt
 
 .PARAMETER ArchivePath
 The runtime archive. Default: src-tauri/resources/arduino-runtime.zip.
@@ -31,12 +37,18 @@ Folder of the installed notices. Default: src-tauri/resources/licenses.
 
 .PARAMETER EntriesPath
 Default: release/arduino-runtime-entries.json.
+
+.PARAMETER NoticeFile
+File name of the component notice in -LicenseRoot. Default:
+BUNDLED_COMPONENTS.txt (the macOS app installs BUNDLED_COMPONENTS-macos.txt
+under that name).
 #>
 [CmdletBinding()]
 param(
   [string]$ArchivePath,
   [string]$LicenseRoot,
-  [string]$EntriesPath
+  [string]$EntriesPath,
+  [string]$NoticeFile = 'BUNDLED_COMPONENTS.txt'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +64,7 @@ $resolvedEntries = (Resolve-Path -LiteralPath $EntriesPath -ErrorAction Stop).Pa
 $entries = [IO.File]::ReadAllText($resolvedEntries, [Text.Encoding]::UTF8) | ConvertFrom-Json
 if ($entries.schema -ne 1) { throw "$resolvedEntries has an unsupported schema." }
 
-$componentNotice = Join-Path $resolvedLicenseRoot 'BUNDLED_COMPONENTS.txt'
+$componentNotice = Join-Path $resolvedLicenseRoot $NoticeFile
 $bossacLicense = Join-Path $resolvedLicenseRoot 'bossac-LICENSE.txt'
 foreach ($required in @($componentNotice, $bossacLicense)) {
   if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
@@ -72,10 +84,17 @@ $noticeNeeds = @(
 )
 $noticeNeeds += @($entries.platforms | ForEach-Object { "$($_.version)" })
 $noticeNeeds += @($entries.tools | ForEach-Object { "$($_.version)" })
+if ($entries.platform) { $noticeNeeds += "platform $($entries.platform)" }
 foreach ($needed in $noticeNeeds) {
   if (-not $noticeText.Contains($needed)) {
-    throw "BUNDLED_COMPONENTS.txt does not mention '$needed'. Update it for runtime revision $($entries.bundle_revision)."
+    throw "$NoticeFile does not mention '$needed'. Update it for runtime revision $($entries.bundle_revision)."
   }
+}
+# A notice for a runtime without Windows programs names none, apart from the
+# core's DPInst files, which every platform's core package carries.
+if ($entries.platform) {
+  $exePaths = @([regex]::Matches($noticeText, '\S+\.exe\b') | ForEach-Object Value | Where-Object { $_ -notmatch '/drivers/dpinst-(amd64|x86)\.exe$' })
+  if ($exePaths.Count -gt 0) { throw "$NoticeFile names Windows programs the $($entries.platform) runtime does not have: $($exePaths -join ', ')" }
 }
 
 function Get-EntrySha256 {
@@ -105,7 +124,8 @@ try {
   if ($null -eq $manifestEntry) { throw 'Bundled runtime has no runtime-manifest.json.' }
   $reader = New-Object System.IO.StreamReader($manifestEntry.Open(), [Text.Encoding]::UTF8)
   try { $runtimeManifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-  foreach ($pair in @(@('arduino_cli', 'arduino_cli'), @('renesas_uno_core', 'renesas_uno_core'), @('bundle_revision', 'bundle_revision'))) {
+  # platform: absent on both sides for Windows, macos-x86_64 for macOS.
+  foreach ($pair in @(@('arduino_cli', 'arduino_cli'), @('renesas_uno_core', 'renesas_uno_core'), @('bundle_revision', 'bundle_revision'), @('platform', 'platform'))) {
     if ([string]$runtimeManifest.($pair[0]) -cne [string]$entries.($pair[1])) {
       throw "The runtime's runtime-manifest.json $($pair[0]) is '$($runtimeManifest.($pair[0]))'; release/arduino-runtime-entries.json describes '$($entries.($pair[1]))'."
     }

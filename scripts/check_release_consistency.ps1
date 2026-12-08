@@ -25,8 +25,9 @@ Reads files only and changes nothing. It checks that:
   Arduino CLI, core and bundle revision; the manifest's
   macos_arduino_runtime_archive_sha256 equals the SHA-256 in that revision's
   release/arduino-runtime-macos-<revision>.inventory.txt; and
-  src-tauri/tauri.macos.conf.json installs the macOS archive and manifest
-  under the Windows resource names.
+  src-tauri/tauri.macos.conf.json installs the macOS archive, manifest and
+  component notice (BUNDLED_COMPONENTS-macos.txt) under the Windows resource
+  names.
 - Each Tauri npm package in package-lock.json (@tauri-apps/api and
   @tauri-apps/plugin-*) is on the same major.minor release as its crate in
   src-tauri/Cargo.lock (tauri, tauri-plugin-*); `tauri build` refuses a
@@ -378,7 +379,9 @@ $macConfig = ConvertFrom-RepoJson 'src-tauri/tauri.macos.conf.json' (Read-RepoTe
 $macResources = Get-JsonProperty (Get-JsonProperty $macConfig 'bundle') 'resources'
 foreach ($pair in @(
     @('resources/arduino-runtime-macos.zip', 'resources/arduino-runtime.zip'),
-    @('resources/arduino-runtime-manifest-macos.json', 'resources/arduino-runtime-manifest.json'))) {
+    @('resources/arduino-runtime-manifest-macos.json', 'resources/arduino-runtime-manifest.json'),
+    # The notice that describes the macOS runtime, installed under the usual name.
+    @('resources/licenses/BUNDLED_COMPONENTS-macos.txt', 'resources/licenses/BUNDLED_COMPONENTS.txt'))) {
   $target = Get-JsonProperty $macResources $pair[0]
   if ([string]$target -cne $pair[1]) {
     Add-Problem "src-tauri/tauri.macos.conf.json bundle.resources maps $($pair[0]) to '$target', not $($pair[1])."
