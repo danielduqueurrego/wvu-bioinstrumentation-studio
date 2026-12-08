@@ -31,7 +31,8 @@ export function boardControls(state: BoardControlState) {
 /**
  * Hardware Start is allowed only on the port where compatible firmware was
  * proven, matching the backend's `is_acquisition_allowed` (`verified_port`).
- * Windows COM names compare case-insensitively.
+ * Port names compare case-insensitively, as in the backend: Windows COM
+ * names ignore case, and macOS device names never differ only by case.
  */
 export function firmwareReadyOnPort(
   compatibility: FirmwareCompatibility | string,

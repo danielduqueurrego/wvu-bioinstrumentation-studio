@@ -1,6 +1,6 @@
 # macOS support plan
 
-**Status: Step 1 done (except the Gatekeeper trial); Step 2 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Steps 3 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+**Status: Step 1 done (except the Gatekeeper trial); Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Steps 4 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
 
 Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
 
@@ -186,6 +186,20 @@ Implemented on branch `macos-support`, not committed at the time of writing. A n
   - `firmwareReadyOnPort` in `src/lib/board-controls.ts` uppercases port names; compare exactly off Windows.
 - **Fonts.** Add `-apple-system`/`system-ui` before `"Segoe UI"` and `ui-monospace` before `Consolas` in the font stacks (`+page.svelte`, `studio-form.css`, `RecordingResultCard.svelte`, `CopyButton.svelte`, `BoardPanel.svelte`).
 - **Tests.** Most `COM5` and `C:\…` values in tests are opaque fixtures and stay. Add macOS cases only where behavior differs (project folder joins and validation, port comparison, texts). `src/lib/release-config.test.ts` keeps its Windows assertions and gains assertions for the macOS bundle configuration (Step 5).
+
+### Step 3 status (2026-12-08)
+
+Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
+
+- **Platform information** comes from the web view's user agent (`src/lib/platform.ts`), not from a backend command or `@tauri-apps/plugin-os`: it is synchronous, needs no new Tauri command or plugin version to keep aligned, and WKWebView reports `Macintosh` on both Apple Silicon and Intel. Node, happy-dom and jsdom never match, so the tests run with Windows texts on any computer and pass `'macos'` explicitly for macOS cases. The Rosetta state is not needed on the page: the backend reports it as a tool failure.
+- **Rosetta message:** a new `rosetta_missing` category (`ArduinoToolsFailureCategory::RosettaMissing` in Rust, `ARDUINO_TOOLS_FAILURE_MESSAGES` in `messages.ts`) gives the install command and offers Repair Arduino tools. The `runtime_path_too_long` texts stay as they are: that failure is Windows-only after Step 2.
+- **Texts:** "Finder" instead of "File Explorer" after Show in folder; "⌘C" instead of "Ctrl+C" in the copy fallback; "port name" instead of "COM number" after an upload; "macOS error" instead of "Windows error" in Advanced details; the Output folder placeholder `Participant01/Trial03`.
+- **Recording folder preview:** on macOS the Output folder names are joined with `/` whichever separator was typed, as the backend creates them. Validation is unchanged (it already split on both separators and refused rooted paths and `..`).
+- **Port comparison** stays case-insensitive, matching the Step 2 decision.
+- **Fonts:** `-apple-system`, `BlinkMacSystemFont` and `system-ui` follow `"Segoe UI"`, so Windows keeps Segoe UI. The monospace stacks already started with `ui-monospace`.
+- **Not done here:** the `release-config.test.ts` assertions for the macOS bundle configuration wait for Step 5, which creates that configuration.
+
+**Checks run:** `npm run check` (0 errors), `npm run build`, `npm test` (442 passed), `cargo fmt --check`, Clippy `-D warnings` for macOS and the Windows target, `cargo test` on macOS (326 passed), release consistency.
 
 ## 6. Step 4: the macOS Arduino runtime
 

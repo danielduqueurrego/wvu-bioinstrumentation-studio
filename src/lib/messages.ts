@@ -8,6 +8,7 @@
  * them. `messages.test.ts` reads the Rust enums, so a new backend category
  * without text here fails the tests.
  */
+import { portNameWording } from './platform';
 
 /** The single button the message center may offer. */
 export type NextAction =
@@ -264,7 +265,7 @@ export const FIRMWARE_FAILURE_MESSAGES: Record<FirmwareErrorCategory, PlainMessa
   },
   application_port_not_found: {
     headline: 'The board did not come back after the upload',
-    sentence: 'Refresh the board list (the COM number may have changed), then verify the firmware.',
+    sentence: `Refresh the board list (the ${portNameWording()} may have changed), then verify the firmware.`,
     nextAction: 'refresh_board'
   },
   manual_reset_required: {
@@ -305,17 +306,23 @@ export const FIRMWARE_FAILURE_MESSAGES: Record<FirmwareErrorCategory, PlainMessa
 };
 
 /** Rust `arduino_runtime::ArduinoToolsFailureCategory` (snake_case). */
-export type ArduinoToolsFailureCategory = 'runtime_path_too_long';
+export type ArduinoToolsFailureCategory = 'runtime_path_too_long' | 'rosetta_missing';
 
 /**
- * Arduino-tools failures with their own text. `runtime_path_too_long` does
- * not offer Repair Arduino tools: it would extract the tools to the same
- * folder.
+ * Arduino-tools failures with their own text. `runtime_path_too_long`
+ * (Windows only) does not offer Repair Arduino tools: it would extract the
+ * tools to the same folder. `rosetta_missing` (Apple Silicon Macs) does:
+ * Repair checks for Rosetta again once it is installed.
  */
 export const ARDUINO_TOOLS_FAILURE_MESSAGES: Record<ArduinoToolsFailureCategory, PlainMessage> = {
   runtime_path_too_long: {
     headline: 'The Arduino tools cannot be set up for this Windows account',
     sentence: 'The folder name of this Windows account is too long for the included compiler. Ask your IT support or instructor for help (Advanced details has the folder); Simulator recordings still work.'
+  },
+  rosetta_missing: {
+    headline: 'The Arduino tools need Rosetta',
+    sentence: 'Open Terminal, run softwareupdate --install-rosetta --agree-to-license, then select Repair Arduino tools. Simulator recordings still work.',
+    nextAction: 'repair_arduino_tools'
   }
 };
 

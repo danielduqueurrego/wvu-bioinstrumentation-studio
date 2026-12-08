@@ -1,5 +1,6 @@
 <script lang="ts">
   import { labRateShortText } from '$lib/lab-authoring';
+  import { pathSeparator } from '$lib/platform';
   import type { LabProfile } from '$lib/labs';
 
   /**
@@ -44,7 +45,7 @@
 
 <div class="studio-form">
   <div class="control-grid">
-    <label>Output folder <input id="output-folder-input" bind:value={outputDirectory} placeholder="Participant01\Trial03" disabled={locked} aria-invalid={Boolean(outputFolderError)} aria-describedby={outputFolderError ? 'output-help output-folder-error' : 'output-help'} /></label>
+    <label>Output folder <input id="output-folder-input" bind:value={outputDirectory} placeholder={`Participant01${pathSeparator()}Trial03`} disabled={locked} aria-invalid={Boolean(outputFolderError)} aria-describedby={outputFolderError ? 'output-help output-folder-error' : 'output-help'} /></label>
     <label>Analog pins <input value={pins} readonly title="Protected by the selected profile" /></label>
     <label>ADC resolution <input value={profile ? `${profile.acquisition.adc_resolution_bits} bit` : '—'} readonly title="Protected by the selected profile" /></label>
     <label>{rateLabel} <input value={rateValue || '—'} readonly title={rateText && rateText !== rateValue ? `${rateText}. Protected by the selected profile` : 'Protected by the selected profile'} /></label>

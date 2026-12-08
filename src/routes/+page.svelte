@@ -100,6 +100,7 @@
     type SimulatorStartRequest
   } from '$lib/recording-start';
   import { effectiveRecordingFolder, relativeOutputFolderError } from '$lib/project-folder';
+  import { fileManagerName } from '$lib/platform';
   import {
     DEFAULT_PLOT_TIME_WINDOW_SECONDS,
     MAX_RENDERED_DISPLAY_POINTS,
@@ -1469,13 +1470,13 @@
   }
 
   /**
-   * Show in folder: File Explorer opens with the file selected. The backend
+   * Show in folder: File Explorer (Finder on macOS) opens with the file selected. The backend
    * accepts only an existing file inside the current Project folder.
    */
   async function revealRecordingFile(path: string) {
     try {
       await invoke('reveal_recording_file', { path });
-      statusMessage = 'File Explorer opened with the file selected.';
+      statusMessage = `${fileManagerName()} opened with the file selected.`;
     } catch (error) {
       statusMessage = `The file could not be shown in its folder. ${formatCommandError(error)}`;
     }
@@ -1853,7 +1854,7 @@
   :global(*) { box-sizing: border-box; }
   /* Focused and scrolled-to controls stop below the sticky stack; --sticky-height is its measured height. */
   :global(html) { scroll-padding-top: calc(var(--sticky-height, 10rem) + .5rem); }
-  :global(body) { margin: 0; min-width: 0; overflow-x: hidden; font-family: "Segoe UI", Arial, sans-serif; background: var(--page-bg); color: var(--ink); }
+  :global(body) { margin: 0; min-width: 0; overflow-x: hidden; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Arial, sans-serif; background: var(--page-bg); color: var(--ink); }
   :global(button), :global(input), :global(select), :global(textarea) { font: inherit; }
   :global(:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
   @media (prefers-reduced-motion: reduce) {

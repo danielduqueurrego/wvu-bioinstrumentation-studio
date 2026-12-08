@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatClock } from '$lib/recording-status';
+  import { osErrorLabel } from '$lib/platform';
   import { recordingTimingDetails } from '$lib/recording-result';
   import type { FirmwareCompatibility } from '$lib/board-controls';
   import type {
@@ -77,7 +78,7 @@
       <p>Capture failure stage: {diagnostics.terminal_error_stage}</p>
       <p>Capture failure type: {diagnostics.terminal_error_classification}</p>
       <p>I/O error kind: {diagnostics.terminal_error_kind}</p>
-      <p>Windows error: {diagnostics.terminal_error_raw_os_error ?? 'none'}</p>
+      <p>{osErrorLabel()}: {diagnostics.terminal_error_raw_os_error ?? 'none'}</p>
       <p>Capture error detail: {diagnostics.terminal_error_detail}</p>
       <p>Capture failure elapsed: {diagnostics.terminal_error_elapsed_ms} ms</p>
       <p>Port still listed: {yesNoUnknown(diagnostics.selected_port_present_after_error)}</p>

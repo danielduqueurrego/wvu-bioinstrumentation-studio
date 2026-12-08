@@ -4,6 +4,8 @@
  * the form immediately explain why Start is unavailable. The rules mirror
  * `project_paths::checked_relative_output_folder`.
  */
+import { PLATFORM, type Platform } from './platform';
+
 export const MAX_OUTPUT_FOLDER_CHARS = 160;
 
 const RESERVED_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -43,9 +45,19 @@ export function relativeOutputFolderError(outputFolder: string): string | undefi
   return undefined;
 }
 
-export function effectiveRecordingFolder(projectFolder: string, outputFolder: string): string {
+/**
+ * The folder a recording goes to, for display. On Windows the Output folder
+ * is appended as typed. On macOS `\` and `/` both separate folder names (as
+ * in the backend's `output_folder_components`), so the names are joined
+ * with `/`: `Lab6\Trial1` shows as `…/BMEG 420L/Lab6/Trial1`.
+ */
+export function effectiveRecordingFolder(projectFolder: string, outputFolder: string, platform: Platform = PLATFORM): string {
   const root = projectFolder.replace(/[\\/]+$/, '');
   if (!root) return '';
   const relative = outputFolder.trim();
+  if (platform === 'macos') {
+    const names = relative.split(/[\\/]+/).filter((part) => part !== '' && part !== '.');
+    return names.length ? `${root}/${names.join('/')}` : root;
+  }
   return relative ? `${root}\\${relative}` : root;
 }

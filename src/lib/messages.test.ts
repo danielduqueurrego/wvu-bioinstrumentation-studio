@@ -298,6 +298,11 @@ describe('problem banner priority', () => {
     expect(banner?.sentence).toMatch(/IT support or instructor/);
     expect(banner?.sentence).toMatch(/Simulator recordings still work/);
     expect(banner?.nextAction).toBeUndefined();
+    // A Mac without Rosetta gets the install command and Repair, which checks again.
+    const rosetta = problemBanner({ ...quiet, board: hardware, arduinoTools: { state: 'failed', problem: 'Rosetta is needed.', repairable: true, category: 'rosetta_missing' } });
+    expect(rosetta?.id).toBe('tools:failed:rosetta_missing');
+    expect(rosetta?.sentence).toMatch(/softwareupdate --install-rosetta --agree-to-license/);
+    expect(rosetta?.nextAction).toBe('repair_arduino_tools');
     // An unknown category falls back to the backend's own text.
     const unknown = problemBanner({ ...quiet, board: hardware, arduinoTools: { state: 'failed', problem: 'Broken', repairable: true, category: 'something_new' } });
     expect(unknown?.id).toBe('tools:failed');

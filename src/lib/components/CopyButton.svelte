@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { copyText } from '$lib/clipboard';
+  import { copyShortcut } from '$lib/platform';
 
   /**
    * Copies text with the Clipboard API. If the clipboard is unavailable the
    * text is shown in a read-only field, selected and focused, so Ctrl+C
-   * copies it. Feedback goes to the page's one live region (`onCopied`).
+   * (⌘C on macOS) copies it. Feedback goes to the page's one live region (`onCopied`).
    */
   type Props = {
     text: string;
@@ -35,7 +36,7 @@
     await tick();
     fallback?.focus();
     fallback?.select();
-    onCopied('Copying is not available here. The text is selected below; press Ctrl+C to copy it.');
+    onCopied(`Copying is not available here. The text is selected below; press ${copyShortcut()} to copy it.`);
   }
 </script>
 
@@ -43,7 +44,7 @@
   <button type="button" class="copy-button" aria-label={ariaLabel} onclick={() => void copy()}>{label}</button>
   {#if fallbackText}
     <span class="copy-fallback">
-      <label for={fieldId}>Press Ctrl+C to copy</label>
+      <label for={fieldId}>Press {copyShortcut()} to copy</label>
       {#if multiline}
         <textarea id={fieldId} bind:this={fallback} readonly rows="6" value={fallbackText}></textarea>
       {:else}

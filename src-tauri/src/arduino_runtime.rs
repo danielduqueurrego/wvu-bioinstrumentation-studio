@@ -123,6 +123,9 @@ pub enum ArduinoToolsFailureCategory {
     /// The Windows profile path is too long for the bundled compiler and no
     /// shorter folder could be used (`RuntimeError::PathTooLong`).
     RuntimePathTooLong,
+    /// An Apple Silicon Mac without Rosetta 2, which the Intel-only compiler
+    /// and uploader need (`RuntimeError::RosettaMissing`).
+    RosettaMissing,
 }
 
 /// The student-facing form of a tool-preparation problem, returned by the
@@ -242,7 +245,8 @@ impl RuntimeError {
                 "Open Terminal, run: softwareupdate --install-rosetta --agree-to-license, then select Repair Arduino tools. Simulator recordings still work.",
                 self.to_string(),
                 true,
-            ),
+            )
+            .with_category(ArduinoToolsFailureCategory::RosettaMissing),
             // Repair extracts to the same folder, so it cannot help.
             Self::PathTooLong { .. } => ArduinoToolsFailure::new(
                 "Arduino tools cannot be set up for this Windows account",
@@ -2082,6 +2086,18 @@ mod tests {
         let other = serde_json::to_value(RuntimeError::Busy.failure())
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(other["category"].is_null());
+    }
+
+    #[test]
+    fn a_missing_rosetta_has_its_own_repairable_category() {
+        let failure = RuntimeError::RosettaMissing.failure();
+        assert!(failure.repairable, "Repair checks for Rosetta again");
+        assert!(failure
+            .recommended_action
+            .contains("softwareupdate --install-rosetta"));
+        // The page reads the category by this name.
+        let serialized = serde_json::to_value(&failure).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(serialized["category"], "rosetta_missing");
     }
 
     #[test]

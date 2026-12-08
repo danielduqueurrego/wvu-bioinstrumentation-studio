@@ -6,7 +6,7 @@
    * The finished recording: each file with ✓ Saved or ✗ Not saved, how the
    * recording ended, and the counts to check before leaving the bench. Copy
    * path uses the clipboard (or selects the text); Show in folder asks the
-   * page to open File Explorer on that file.
+   * page to open File Explorer (Finder on macOS) on that file.
    */
   type Props = {
     view: RecordingResultView;

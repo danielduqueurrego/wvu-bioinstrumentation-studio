@@ -12,6 +12,20 @@ describe('Project-folder recording destinations', () => {
       .toBe('C:\\Users\\Student\\Documents\\BMEG 420L');
   });
 
+  it('joins the Output folder names with / on macOS, whichever separator was typed', () => {
+    const root = '/Users/student/Documents/BMEG 420L';
+    expect(effectiveRecordingFolder(root, 'Lab6\\Trial1', 'macos')).toBe(`${root}/Lab6/Trial1`);
+    expect(effectiveRecordingFolder(`${root}/`, 'Lab6/./Trial1/', 'macos')).toBe(`${root}/Lab6/Trial1`);
+    expect(effectiveRecordingFolder(root, '  ', 'macos')).toBe(root);
+    expect(effectiveRecordingFolder('', 'Trial01', 'macos')).toBe('');
+  });
+
+  it('rejects rooted and traversal Output folders typed the macOS way', () => {
+    expect(relativeOutputFolderError('/Users/student/outside')).toMatch(/relative/i);
+    expect(relativeOutputFolderError('Lab6/../../outside')).toMatch(/inside/i);
+    expect(relativeOutputFolderError('Lab6/Trial1')).toBeUndefined();
+  });
+
   it('does not show a misleading rooted trial path before the Project folder loads', () => {
     expect(effectiveRecordingFolder('', 'Trial01')).toBe('');
   });
