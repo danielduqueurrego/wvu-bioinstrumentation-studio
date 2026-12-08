@@ -1,0 +1,199 @@
+WVU Bioinstrumentation Studio - bundled Arduino runtime inventory (macOS)
+Generated (UTC): 2026-12-08T16:33:43Z by build_arduino_runtime_macos.ps1
+PowerShell 7.7.0, .NET 11.0.0, macOS 27.2.1 on arm64
+
+Archive
+  file: arduino-runtime-macos.zip
+  platform: macos-x86_64 (x86_64 programs: native on Intel Macs, under Rosetta 2 on Apple Silicon)
+  SHA-256: 49a975afb4137d89ea465873251a5ee41c85af052e6115505b0396de25b546f1
+  size: 198499375 bytes
+  entries: 6704 (6702 files, 2 empty-folder entries); 749400597 bytes uncompressed
+  entry timestamp: 2026-11-10T00:00:00 for every entry; ordinal order; '/' separators; no wrapper folder
+  Unix modes: 0755 for the 61 Mach-O files and any other file with an execute bit, 0644 for the rest, 0755 for empty folders
+  determinism: a second ZIP from the same folder had the same SHA-256 (PowerShell 7.7.0, .NET 11.0.0)
+  longest entry path: 171 characters (data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/include/c++/7.2.1/ext/pb_ds/detail/cc_hash_table_map_/constructor_destructor_no_store_hash_fn_imps.hpp)
+
+runtime-manifest.json
+  {
+    "runtime_schema": 1,
+    "arduino_cli": "1.6.0",
+    "renesas_uno_core": "1.6.0",
+    "bundle_revision": 1,
+    "platform": "macos-x86_64"
+  }
+
+Arduino CLI
+  version: 1.6.0 (commit 50a0e80da, date 2026-11-10T15:31:05Z)
+  source: https://downloads.arduino.cc/arduino-cli/arduino-cli_1.6.0_macOS_64bit.tar.gz
+  source SHA-256: af6a30cf5f57cc076b45fe55c6fd389440156f70706e7f8d3302a11a9fe32913 (pinned; equals 1.6.0-checksums.txt from the GitHub release)
+  arduino-cli SHA-256: d83b3063b21f410e2a853a9214253f61c2c8d1f0b8a983964d054814d9fc4738; x86_64; Developer ID Application: ARDUINO SA (7KT7ZWMCJT), team 7KT7ZWMCJT (valid)
+
+Core
+  arduino:renesas_uno 1.6.0 (core install --skip-post-install)
+  SerialUSB.h shipped unpatched; shim marker found 1 time(s)
+
+Tools in the archive (package:name version, files, bytes)
+  arduino:arm-none-eabi-gcc 7-2017q4  5631 files  489198907 bytes
+  arduino:bossac 1.9.1-arduino5  1 files  146204 bytes
+  builtin:ctags 5.8-arduino12  1 files  255712 bytes
+  builtin:dfu-discovery 0.1.2  2 files  3115068 bytes
+  builtin:mdns-discovery 1.1.0  2 files  5968685 bytes
+  builtin:serial-discovery 1.5.2  2 files  3914221 bytes
+  builtin:serial-monitor 0.15.0  2 files  4207213 bytes
+Tools removed (unused by the UNO R4 WiFi)
+  arduino:openocd 0.11.0-arduino2  810 files  6634962 bytes - removed; offline proof p2 passed without it
+  arduino:dfu-util 0.11.0-arduino5  1 files  173088 bytes - removed; offline proof p2 passed without it
+Symbolic links replaced by copies of their targets
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/liblto_plugin.so -> data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/liblto_plugin.0.so
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcc1plugin.so -> data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcc1plugin.0.so
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcp1plugin.so -> data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcp1plugin.0.so
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/libcc1.so -> data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/libcc1.0.so
+
+Mach-O files (61; path: architectures; signature)
+  arduino-cli: x86_64; Developer ID Application: ARDUINO SA (7KT7ZWMCJT), team 7KT7ZWMCJT (valid)
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/ar: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/as: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/ld: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/ld.bfd: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/nm: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/objcopy: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/objdump: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/ranlib: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/readelf: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/arm-none-eabi/bin/strip: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-addr2line: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-ar: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-as: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-c++: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-c++filt: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-cpp: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-elfedit: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-g++: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc-7.2.1: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc-ar: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc-nm: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc-ranlib: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcov: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcov-dump: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcov-tool: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gdb: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gdb-py: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gprof: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-ld: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-ld.bfd: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-nm: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-objcopy: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-objdump: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-ranlib: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-readelf: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-size: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-strings: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-strip: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/cc1: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/cc1plus: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/collect2: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/install-tools/fixincl: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/liblto_plugin.0.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/liblto_plugin.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/lto-wrapper: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/lto1: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/gengtype: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcc1plugin.0.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcc1plugin.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcp1plugin.0.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/gcc/arm-none-eabi/7.2.1/plugin/libcp1plugin.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/libcc1.0.so: x86_64; unsigned
+  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/lib/libcc1.so: x86_64; unsigned
+  data/packages/arduino/tools/bossac/1.9.1-arduino5/bossac: x86_64; unsigned
+  data/packages/builtin/tools/ctags/5.8-arduino12/ctags: x86_64; ad-hoc (valid)
+  data/packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery: x86_64; unsigned
+  data/packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery: x86_64; Developer ID Application: ARDUINO SA (7KT7ZWMCJT), team 7KT7ZWMCJT (valid)
+  data/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery: x86_64; unsigned
+  data/packages/builtin/tools/serial-monitor/0.15.0/serial-monitor: x86_64; unsigned
+
+Indexes (data/)
+  package_index.json  1751295 bytes  SHA-256 507e482a140912f98795e1f79ef360e899fe4d84897a7f04d4181f7079835484
+  package_index.json.sig  566 bytes  SHA-256 0f775e2fe0b181c60b61f70a56a7ce12d4c234a3ae1d412a7564394547512729
+  library_index.json  61833161 bytes  SHA-256 a0be6397e30d01f984ce3e33ab075206d2b92e211c6c81e4e5fed1a1b7757234
+  library_index.json.sig  566 bytes  SHA-256 13ca19f1bc41a797e4293acc0f28f53dde71978250f1270563949d8a7e142823
+Removed before packaging: data/tmp, data/inventory.yaml
+
+License and notice files (13; SHA-256  bytes  path)
+  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986    35149  arduino-cli-LICENSE.txt
+  508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1     1036  data/packages/arduino/hardware/renesas_uno/1.6.0/libraries/Arduino_FreeRTOS/src/lib/FreeRTOS-Kernel-v10.5.1/LICENSE.md
+  f3b3469d7b15d5c7ee61d7f88012b58357ca1279b6ac4ae6c29e9b4381286947     1072  data/packages/arduino/hardware/renesas_uno/1.6.0/LICENSE
+  04d50eb6ad20615451389f18debc4f28e6a37faab0381389ba6d5c38a73e65e4    39632  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/share/doc/gcc-arm-none-eabi/html/gcc/Copying.html
+  c6aa8b57210e87b6317095cc888f22df3c3276ba15645258e0f92ee055c68f6b    39632  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/share/doc/gcc-arm-none-eabi/html/gccint/Copying.html
+  9fa21d4e4bc7ac0e90be670d5eae26dac6b5c2aff83d9cb91b7cefa6159ac793    39104  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/share/doc/gcc-arm-none-eabi/html/gdb/Copying.html
+  2da9093efc52295c36b56db7a2c58d08d73b3406fa7c4db8e310d07604f3b75a   542418  data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/share/doc/gcc-arm-none-eabi/license.txt
+  8b1ba204bb69a0ade2bfcf65ef294a920f6bb361b317dba43c7ef29d96332b9b    35148  data/packages/builtin/tools/dfu-discovery/0.1.2/LICENSE.txt
+  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986    35149  data/packages/builtin/tools/mdns-discovery/1.1.0/LICENSE.txt
+  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986    35149  data/packages/builtin/tools/serial-discovery/1.5.2/LICENSE.txt
+  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986    35149  data/packages/builtin/tools/serial-monitor/0.15.0/LICENSE.txt
+  edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6    17984  GPL-2.0.txt
+  20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95    26419  LGPL-2.1.txt
+
+Offline proofs (all HTTP(S) to http://127.0.0.1:9; HOME and TMPDIR in the simulated account; reference_unor4wifi.ino SHA-256 86221c104b8a7cf30bfbb0ac621cfdfebc8b08635ed0710df66db8fa4f5d681d)
+  compile --fqbn arduino:renesas_uno:unor4wifi --build-property "build.defines=-DF_CPU=48000000 -DBACKTRACE_SUPPORT -DARDUINO_UNOR4_WIFI" --output-dir <job>/compile <job>/reference_unor4wifi
+  p1-all-tools: PASSED
+    runtime root: <proof>/student with a long account name/Library/Application Support/WVU-BMEG/rt
+    version: arduino-cli Version: 1.6.0 Commit: 50a0e80da Date: 2026-11-10T15:31:05Z
+    core list installed_version: 1.6.0
+    flash: 60200 bytes (22%) of 262144; RAM: 12344 bytes (37%) of 32768, 20424 bytes left for locals
+    reference_unor4wifi.ino.bin: 60208 bytes, SHA-256 0d950237cdfd9979e413afd42da7bd7b685ad47ca88ec197caad8c736857b887; compile 28.4 s
+    board details: tools.bossac.path=<runtime>/data/packages/arduino/tools/bossac/1.9.1-arduino5; upload tool bossac
+    files added in the runtime: data/inventory.yaml, build-cache/ (151 files)
+    files changed in the runtime: (none)
+    data/inventory.yaml keys written by Arduino CLI: build_cache.compilation_count_since_last_purge, installation.id, installation.secret
+    build cache (<runtime>/build-cache) folders: cores, sketches
+    written outside the runtime (~/Library/Arduino15, ~/Library/Caches/arduino, ~/.arduino15): (nothing)
+    stderr: (empty)
+  p2-without-unused-tools: PASSED
+    runtime root: <proof>/student with a long account name/Library/Application Support/WVU-BMEG/rt
+    version: arduino-cli Version: 1.6.0 Commit: 50a0e80da Date: 2026-11-10T15:31:05Z
+    core list installed_version: 1.6.0
+    flash: 60200 bytes (22%) of 262144; RAM: 12344 bytes (37%) of 32768, 20424 bytes left for locals
+    reference_unor4wifi.ino.bin: 60208 bytes, SHA-256 6bf24cc59913199eca07f157b8a0b85459b694285594758c7bdac9029bf5fcc8; compile 28.4 s
+    board details: tools.bossac.path=<runtime>/data/packages/arduino/tools/bossac/1.9.1-arduino5; upload tool bossac
+    files added in the runtime: data/inventory.yaml, build-cache/ (151 files)
+    files changed in the runtime: (none)
+    data/inventory.yaml keys written by Arduino CLI: build_cache.compilation_count_since_last_purge, installation.id, installation.secret
+    build cache (<runtime>/build-cache) folders: cores, sketches
+    written outside the runtime (~/Library/Arduino15, ~/Library/Caches/arduino, ~/.arduino15): (nothing)
+    stderr: (empty)
+  p3-final-archive: PASSED
+    runtime root: <proof>/student with a long account name/Library/Application Support/WVU-BMEG/rt
+    version: arduino-cli Version: 1.6.0 Commit: 50a0e80da Date: 2026-11-10T15:31:05Z
+    core list installed_version: 1.6.0
+    flash: 60200 bytes (22%) of 262144; RAM: 12344 bytes (37%) of 32768, 20424 bytes left for locals
+    reference_unor4wifi.ino.bin: 60208 bytes, SHA-256 57022de069b10947143954b37822e6ef98da6849f3037d680b59343a310bad80; compile 26.4 s
+    board details: tools.bossac.path=<runtime>/data/packages/arduino/tools/bossac/1.9.1-arduino5; upload tool bossac
+    files added in the runtime: data/inventory.yaml, build-cache/ (151 files)
+    files changed in the runtime: (none)
+    data/inventory.yaml keys written by Arduino CLI: build_cache.compilation_count_since_last_purge, installation.id, installation.secret
+    build cache (<runtime>/build-cache) folders: cores, sketches
+    written outside the runtime (~/Library/Arduino15, ~/Library/Caches/arduino, ~/.arduino15): (nothing)
+    stderr: (empty)
+
+Release entries check (release/arduino-runtime-entries-macos.json)
+  matches release/arduino-runtime-entries-macos.json (revision 1): required entries, license SHA-256 values, tool and platform folders, no forbidden entries
+
+Arduino CLI commands run
+  arduino-cli --config-file <work>/config/build-config.yaml version --format json
+  arduino-cli --config-file <work>/config/build-config.yaml core update-index
+  arduino-cli --config-file <work>/config/build-config.yaml core install arduino:renesas_uno@1.6.0 --skip-post-install
+  arduino-cli --config-file <work>/config/build-config.yaml lib update-index
+  arduino-cli --config-file <work>/config/build-config.yaml core list --format json
+  arduino-cli --config-file "<work>/p1/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" version
+  arduino-cli --config-file "<work>/p1/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" core list --format json
+  arduino-cli --config-file "<work>/p1/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" compile --fqbn arduino:renesas_uno:unor4wifi --build-property "build.defines=-DF_CPU=48000000 -DBACKTRACE_SUPPORT -DARDUINO_UNOR4_WIFI" --output-dir "<work>/p1/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/compile" "<work>/p1/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/reference_unor4wifi"
+  arduino-cli --config-file "<work>/p1/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" board details -b arduino:renesas_uno:unor4wifi --show-properties
+  arduino-cli --config-file "<work>/p2/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" version
+  arduino-cli --config-file "<work>/p2/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" core list --format json
+  arduino-cli --config-file "<work>/p2/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" compile --fqbn arduino:renesas_uno:unor4wifi --build-property "build.defines=-DF_CPU=48000000 -DBACKTRACE_SUPPORT -DARDUINO_UNOR4_WIFI" --output-dir "<work>/p2/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/compile" "<work>/p2/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/reference_unor4wifi"
+  arduino-cli --config-file "<work>/p2/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" board details -b arduino:renesas_uno:unor4wifi --show-properties
+  arduino-cli --config-file "<work>/v/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" version
+  arduino-cli --config-file "<work>/v/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" core list --format json
+  arduino-cli --config-file "<work>/v/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" compile --fqbn arduino:renesas_uno:unor4wifi --build-property "build.defines=-DF_CPU=48000000 -DBACKTRACE_SUPPORT -DARDUINO_UNOR4_WIFI" --output-dir "<work>/v/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/compile" "<work>/v/student with a long account name/Library/Application Support/WVU Bioinstrumentation Studio/firmware/logs/jobs/job_1/reference_unor4wifi"
+  arduino-cli --config-file "<work>/v/student with a long account name/Library/Application Support/WVU-BMEG/rt/arduino-cli.yaml" board details -b arduino:renesas_uno:unor4wifi --show-properties

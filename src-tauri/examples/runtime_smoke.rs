@@ -13,6 +13,11 @@
 //! `~/Library`), and the runtime's configuration keeps the build cache in the
 //! runtime folder.
 //!
+//! On macOS the defaults are the macOS archive and manifest
+//! (`src-tauri/resources/arduino-runtime-macos.zip` and
+//! `arduino-runtime-manifest-macos.json`), and the root length limit below
+//! applies on Windows only.
+//!
 //! Usage (from the repository root):
 //!   cargo run --manifest-path src-tauri/Cargo.toml --example runtime_smoke -- <scratch folder>
 //!       [--root <runtime folder>] [--archive <arduino-runtime.zip>]
@@ -58,7 +63,8 @@ Extracts the runtime to <scratch folder>\\rt (or --root) with the application's
 code and compiles the reference sketch offline with the application's compile
 command. The runtime folder must be shorter than 60 characters.
 Defaults: src-tauri/resources/arduino-runtime.zip and
-src-tauri/resources/arduino-runtime-manifest.json.";
+src-tauri/resources/arduino-runtime-manifest.json (on macOS
+arduino-runtime-macos.zip and arduino-runtime-manifest-macos.json).";
 
 /// Nothing listens here; any download attempt fails at once.
 const DEAD_PROXY: &str = "http://127.0.0.1:9";
@@ -74,8 +80,16 @@ fn parse_options() -> Result<Options, String> {
     let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
     let mut scratch = None;
     let mut root = None;
-    let mut archive = resources.join("arduino-runtime.zip");
-    let mut manifest = resources.join("arduino-runtime-manifest.json");
+    let (archive_name, manifest_name) = if cfg!(windows) {
+        ("arduino-runtime.zip", "arduino-runtime-manifest.json")
+    } else {
+        (
+            "arduino-runtime-macos.zip",
+            "arduino-runtime-manifest-macos.json",
+        )
+    };
+    let mut archive = resources.join(archive_name);
+    let mut manifest = resources.join(manifest_name);
     let mut arguments = env::args_os().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.to_str() {
@@ -229,8 +243,14 @@ fn run(options: &Options) -> Result<(), String> {
         ),
         other => other.to_string(),
     })?;
+    // The length limit applies to the Windows build of the compiler only.
+    let limit_note = if cfg!(windows) {
+        format!("; the compiler needs fewer than {RUNTIME_ROOT_LENGTH_LIMIT}")
+    } else {
+        String::new()
+    };
     println!(
-        "Runtime root: {} ({} characters; the compiler needs fewer than {RUNTIME_ROOT_LENGTH_LIMIT})",
+        "Runtime root: {} ({} characters{limit_note})",
         root.path().display(),
         path_length(root.path())
     );

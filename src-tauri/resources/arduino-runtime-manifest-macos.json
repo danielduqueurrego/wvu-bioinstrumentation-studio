@@ -1,0 +1,7 @@
+{
+  "runtime_schema": 1,
+  "arduino_cli": "1.6.0",
+  "renesas_uno_core": "1.6.0",
+  "bundle_revision": 1,
+  "platform": "macos-x86_64"
+}

@@ -20,6 +20,13 @@ Reads files only and changes nothing. It checks that:
 - The manifest's arduino_cli_version and arduino_core match both tracked
   runtime manifests, which must agree with each other, and the core version
   that src-tauri/src/arduino_runtime.rs patches.
+- The macOS runtime manifest and release/arduino-runtime-entries-macos.json
+  name the same platform (also RUNTIME_PLATFORM in arduino_runtime.rs),
+  Arduino CLI, core and bundle revision; the manifest's
+  macos_arduino_runtime_archive_sha256 equals the SHA-256 in that revision's
+  release/arduino-runtime-macos-<revision>.inventory.txt; and
+  src-tauri/tauri.macos.conf.json installs the macOS archive and manifest
+  under the Windows resource names.
 - Each Tauri npm package in package-lock.json (@tauri-apps/api and
   @tauri-apps/plugin-*) is on the same major.minor release as its crate in
   src-tauri/Cargo.lock (tauri, tauri-plugin-*); `tauri build` refuses a
@@ -320,6 +327,64 @@ foreach ($field in @('runtime_schema', 'bundle_revision')) {
     "$runtimeManifestPath $field" = Get-JsonProperty $runtimeManifest $field
     "$stagingManifestPath $field" = Get-JsonProperty $stagingManifest $field
   })
+}
+
+# --- macOS Arduino runtime -----------------------------------------------------
+
+# The macOS archive (src-tauri/resources/arduino-runtime-macos.zip, not in Git)
+# has its own manifest, entries file, revision and SHA-256; tauri.macos.conf.json
+# installs it under the same resource names as the Windows archive.
+$macManifestPath = 'src-tauri/resources/arduino-runtime-manifest-macos.json'
+$macEntriesPath = 'release/arduino-runtime-entries-macos.json'
+$macManifest = ConvertFrom-RepoJson $macManifestPath (Read-RepoText $macManifestPath)
+$macEntries = ConvertFrom-RepoJson $macEntriesPath (Read-RepoText $macEntriesPath)
+$rustRuntimePlatform = Get-RegexValue (Read-RepoText 'src-tauri/src/arduino_runtime.rs') `
+  'pub const RUNTIME_PLATFORM:\s*&str\s*=\s*if cfg!\(windows\)\s*\{\s*"[^"]+"\s*\}\s*else\s*\{\s*"([^"]+)"' 'the macOS RUNTIME_PLATFORM in src-tauri/src/arduino_runtime.rs'
+Test-SameValue 'macOS Arduino runtime platform' ([ordered]@{
+  "$macManifestPath platform" = Get-JsonProperty $macManifest 'platform'
+  "$macEntriesPath platform" = Get-JsonProperty $macEntries 'platform'
+  'src-tauri/src/arduino_runtime.rs RUNTIME_PLATFORM (macOS)' = $rustRuntimePlatform
+})
+Test-SameValue 'macOS Arduino CLI version' ([ordered]@{
+  'release/release-manifest.json arduino_cli_version' = Get-JsonProperty $releaseManifest 'arduino_cli_version'
+  "$macManifestPath arduino_cli" = Get-JsonProperty $macManifest 'arduino_cli'
+  "$macEntriesPath arduino_cli" = Get-JsonProperty $macEntries 'arduino_cli'
+})
+Test-SameValue 'macOS Arduino UNO R4 core version' ([ordered]@{
+  'release/release-manifest.json arduino_core' = Get-JsonProperty $releaseManifest 'arduino_core'
+  "$macManifestPath renesas_uno_core" = Get-JsonProperty $macManifest 'renesas_uno_core'
+  "$macEntriesPath renesas_uno_core" = Get-JsonProperty $macEntries 'renesas_uno_core'
+})
+Test-SameValue 'macOS Arduino runtime bundle_revision' ([ordered]@{
+  "$macManifestPath bundle_revision" = Get-JsonProperty $macManifest 'bundle_revision'
+  "$macEntriesPath bundle_revision" = Get-JsonProperty $macEntries 'bundle_revision'
+})
+if ([string](Get-JsonProperty $macManifest 'runtime_schema') -cne '1') { Add-Problem "$macManifestPath runtime_schema is not 1." }
+$macArchiveSha256 = [string](Get-JsonProperty $releaseManifest 'macos_arduino_runtime_archive_sha256')
+if ($macArchiveSha256 -cnotmatch '^[0-9a-f]{64}$') {
+  Add-Problem "release/release-manifest.json macos_arduino_runtime_archive_sha256 '$macArchiveSha256' is not a lowercase SHA-256."
+} else {
+  # The reviewed build's inventory (scripts/build_arduino_runtime_macos.ps1)
+  # records the same archive.
+  $macRevision = Get-JsonProperty $macManifest 'bundle_revision'
+  $macInventoryPath = "release/arduino-runtime-macos-$macRevision.inventory.txt"
+  $macInventorySha256 = Get-RegexValue (Read-RepoText $macInventoryPath) '(?m)^  SHA-256: ([0-9a-f]{64})$' "the archive SHA-256 in $macInventoryPath"
+  Test-SameValue 'macOS Arduino runtime archive SHA-256' ([ordered]@{
+    'release/release-manifest.json macos_arduino_runtime_archive_sha256' = $macArchiveSha256
+    "$macInventoryPath SHA-256" = $macInventorySha256
+  })
+}
+$macConfig = ConvertFrom-RepoJson 'src-tauri/tauri.macos.conf.json' (Read-RepoText 'src-tauri/tauri.macos.conf.json')
+$macResources = Get-JsonProperty (Get-JsonProperty $macConfig 'bundle') 'resources'
+foreach ($pair in @(
+    @('resources/arduino-runtime-macos.zip', 'resources/arduino-runtime.zip'),
+    @('resources/arduino-runtime-manifest-macos.json', 'resources/arduino-runtime-manifest.json'))) {
+  $target = Get-JsonProperty $macResources $pair[0]
+  if ([string]$target -cne $pair[1]) {
+    Add-Problem "src-tauri/tauri.macos.conf.json bundle.resources maps $($pair[0]) to '$target', not $($pair[1])."
+  } else {
+    $passed.Add("macOS resource: $($pair[0]) -> $($pair[1])")
+  }
 }
 
 # --- Tauri npm packages and Rust crates ---------------------------------------

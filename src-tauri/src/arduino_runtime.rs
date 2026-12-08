@@ -78,6 +78,31 @@ pub struct RuntimeManifest {
     pub arduino_cli: String,
     pub renesas_uno_core: String,
     pub bundle_revision: u32,
+    /// The operating system and architecture the runtime's programs are built
+    /// for (`RUNTIME_PLATFORM`). The Windows runtimes (revisions 1 to 4)
+    /// name none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+}
+
+/// The runtime platform this build of the application runs. The macOS
+/// runtime holds x86_64 programs, which Intel Macs run natively and Apple
+/// Silicon runs under Rosetta 2 (the compiler and bossac have no arm64 build).
+/// scripts/build_arduino_runtime_macos.ps1 writes the same value.
+pub const RUNTIME_PLATFORM: &str = if cfg!(windows) {
+    "windows-x64"
+} else {
+    "macos-x86_64"
+};
+
+/// Whether a runtime was built for this platform, so a Windows archive is
+/// never extracted on a Mac or the other way round. A manifest without a
+/// platform is a Windows runtime.
+fn manifest_platform_matches(manifest: &RuntimeManifest) -> bool {
+    match manifest.platform.as_deref() {
+        None => cfg!(windows),
+        Some(platform) => platform == RUNTIME_PLATFORM,
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1489,6 +1514,7 @@ fn read_manifest_file(path: &Path) -> Result<RuntimeManifest, RuntimeError> {
     if manifest.runtime_schema != 1
         || manifest.arduino_cli.trim().is_empty()
         || manifest.renesas_uno_core.trim().is_empty()
+        || !manifest_platform_matches(&manifest)
     {
         return Err(RuntimeError::InvalidBundle);
     }
@@ -1536,7 +1562,10 @@ mod tests {
     use tempfile::tempdir;
     use zip::{write::SimpleFileOptions, ZipWriter};
 
+    #[cfg(windows)]
     const MANIFEST: &str = r#"{"runtime_schema":1,"arduino_cli":"1.6.0","renesas_uno_core":"1.6.0","bundle_revision":1}"#;
+    #[cfg(not(windows))]
+    const MANIFEST: &str = r#"{"runtime_schema":1,"arduino_cli":"1.6.0","renesas_uno_core":"1.6.0","bundle_revision":1,"platform":"macos-x86_64"}"#;
     const SERIAL_USB_HEADER: &str =
         "data/packages/arduino/hardware/renesas_uno/1.6.0/cores/arduino/usb/SerialUSB.h";
     const BOSSAC: &str = "data/packages/arduino/tools/bossac/1.9.1-arduino5/bossac.exe";
@@ -2086,6 +2115,36 @@ mod tests {
         let other = serde_json::to_value(RuntimeError::Busy.failure())
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(other["category"].is_null());
+    }
+
+    #[test]
+    fn a_runtime_for_another_platform_is_refused() {
+        let folder = tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = folder.path().join("arduino-runtime-manifest.json");
+        let read = |text: &str| {
+            fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
+            read_manifest_file(&path)
+        };
+        let base = r#""runtime_schema":1,"arduino_cli":"1.6.0","renesas_uno_core":"1.6.0","bundle_revision":4"#;
+        let unnamed = read(&format!("{{{base}}}"));
+        let windows = read(&format!(r#"{{{base},"platform":"windows-x64"}}"#));
+        let macos = read(&format!(r#"{{{base},"platform":"macos-x86_64"}}"#));
+        let other = read(&format!(r#"{{{base},"platform":"linux-arm64"}}"#));
+        // The Windows runtimes name no platform and stay valid on Windows.
+        assert_eq!(unnamed.is_ok(), cfg!(windows));
+        assert_eq!(windows.is_ok(), cfg!(windows));
+        assert_eq!(macos.is_ok(), cfg!(not(windows)));
+        assert!(matches!(other, Err(RuntimeError::InvalidBundle)));
+        if let Ok(manifest) = macos {
+            assert_eq!(manifest.platform.as_deref(), Some("macos-x86_64"));
+        }
+        // A manifest without a platform serializes without one, as before.
+        let unnamed = RuntimeManifest {
+            platform: None,
+            ..manifest()
+        };
+        let text = serde_json::to_string(&unnamed).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!text.contains("platform"));
     }
 
     #[test]
