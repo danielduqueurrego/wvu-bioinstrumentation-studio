@@ -369,7 +369,7 @@ if ($macArchiveSha256 -cnotmatch '^[0-9a-f]{64}$') {
   # records the same archive.
   $macRevision = Get-JsonProperty $macManifest 'bundle_revision'
   $macInventoryPath = "release/arduino-runtime-macos-$macRevision.inventory.txt"
-  $macInventorySha256 = Get-RegexValue (Read-RepoText $macInventoryPath) '(?m)^  SHA-256: ([0-9a-f]{64})$' "the archive SHA-256 in $macInventoryPath"
+  $macInventorySha256 = Get-RegexValue (Read-RepoText $macInventoryPath) '(?m)^  SHA-256: ([0-9a-f]{64})\r?$' "the archive SHA-256 in $macInventoryPath"
   Test-SameValue 'macOS Arduino runtime archive SHA-256' ([ordered]@{
     'release/release-manifest.json macos_arduino_runtime_archive_sha256' = $macArchiveSha256
     "$macInventoryPath SHA-256" = $macInventorySha256
