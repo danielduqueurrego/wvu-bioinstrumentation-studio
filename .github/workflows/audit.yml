@@ -55,14 +55,17 @@ jobs:
       # Blocking for every vulnerability except the zip 2.x advisories below,
       # which were reviewed and need a maintainer decision: each fix requires
       # zip >= 9, a semver-major upgrade. The advisories concern
-      # ZipArchive::extract, ZipStreamReader, AES archives and SUID bits. This
-      # Windows-only application opens only the Arduino runtime archive
-      # installed with it in the per-machine Program Files folder. It reads
-      # that archive with ZipArchive::new and by_index/by_index_raw, checks
-      # every entry with enclosed_name, writes files without Unix permission
-      # bits, never calls ZipArchive::extract or ZipStreamReader, and builds
-      # zip without the aes feature. (The archive's SHA-256 is checked only
-      # when scripts/build_student_release.ps1 packages it, not at run time.)
+      # ZipArchive::extract, ZipStreamReader, AES archives and SUID bits. The
+      # application opens only the Arduino runtime archive installed with it:
+      # in the per-machine Program Files folder on Windows, inside the app
+      # bundle on macOS. It reads that archive with ZipArchive::new and
+      # by_index/by_index_raw, checks every entry with enclosed_name, never
+      # calls ZipArchive::extract or ZipStreamReader, and builds zip without
+      # the aes feature. On Windows it writes files without Unix permission
+      # bits; on macOS it keeps only an entry's permission bits (mode & 0o777),
+      # never SUID, SGID or sticky bits. (The archive's SHA-256 is checked only
+      # when scripts/build_student_release.ps1 or scripts/build_mac_release.ps1
+      # packages it, not at run time.)
       # Remove these ignores when zip is upgraded. Unmaintained-crate warnings
       # do not fail this step.
       - name: cargo audit (vulnerabilities)

@@ -89,3 +89,93 @@ jobs:
       - name: Rust clippy
         shell: pwsh
         run: cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets --locked -- -D warnings
+
+  # The same checks on macOS (docs/MACOS_SUPPORT_PLAN.md, Step 6), then a
+  # universal (Apple Silicon and Intel) app build, so Intel compile errors and
+  # broken macOS bundle settings show up here. Release disk images are still
+  # made locally with scripts/build_mac_release.ps1, never in CI.
+  verify-macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      # The pinned toolchain from rust-toolchain.toml, plus both Apple targets
+      # for the universal build.
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Release metadata consistency
+        shell: pwsh
+        run: ./scripts/check_release_consistency.ps1
+      - name: Third-party source manifests
+        shell: pwsh
+        run: ./scripts/check_third_party_sources.ps1
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Svelte check
+        shell: pwsh
+        run: npm run check
+      - name: Build production frontend
+        shell: pwsh
+        run: npm run build
+      - name: Frontend tests
+        shell: pwsh
+        run: npm test
+      # The real, hash-pinned macOS runtime archive is intentionally not in
+      # Git. This disposable archive exists only so Tauri can validate the
+      # resource paths in src-tauri/tauri.macos.conf.json; release packaging
+      # requires and validates the real archive in scripts/build_mac_release.ps1.
+      - name: Prepare CI placeholder Arduino runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $placeholderDir = Join-Path $env:RUNNER_TEMP 'arduino-runtime-ci-placeholder'
+          New-Item -ItemType Directory -Force -Path $placeholderDir | Out-Null
+          Set-Content -LiteralPath (Join-Path $placeholderDir 'CI_PLACEHOLDER.txt') -Value @'
+          This archive exists only so Tauri source checks can validate the configured resource path in CI.
+          It is not a distributable Arduino runtime and must never be used for release packaging.
+          '@
+          Compress-Archive -Path (Join-Path $placeholderDir '*') -DestinationPath 'src-tauri/resources/arduino-runtime-macos.zip' -Force
+      - name: Rust format
+        shell: pwsh
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust check
+        shell: pwsh
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked
+      - name: Rust tests
+        shell: pwsh
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Rust clippy
+        shell: pwsh
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      # Both architectures, merged into one ad-hoc-signed app. No DMG, and the
+      # app (which holds the placeholder runtime) is not uploaded.
+      - name: Universal app build
+        shell: pwsh
+        run: npm run tauri -- build --target universal-apple-darwin --bundles app -- --locked
+      - name: Check the universal app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = 'src-tauri/target/universal-apple-darwin/release/bundle/macos/WVU Bioinstrumentation Studio.app'
+          $lipo = & lipo -archs "$app/Contents/MacOS/wvu_bioinstrumentation_studio"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archs = (@($lipo -split '\s+' | Where-Object { $_ } | Sort-Object) -join ' ')
+          if ($archs -cne 'arm64 x86_64') { throw "Expected a universal program (arm64 x86_64); lipo reports '$archs'." }
+          & codesign --verify --deep --strict --verbose=2 $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Universal app: $archs, ad-hoc signature valid."

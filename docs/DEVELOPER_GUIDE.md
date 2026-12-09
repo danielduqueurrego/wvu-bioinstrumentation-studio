@@ -34,7 +34,7 @@ Build the frontend before `npm test`: a release-configuration test requires `bui
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on Windows with the pinned toolchain and a Rust build cache, and runs the checks above plus `scripts/check_third_party_sources.ps1`, which validates the third-party source manifests without downloading anything. Third-party actions are pinned to commit SHAs, with the release tag in a comment.
+`.github/workflows/ci.yml` runs on Windows (job `verify`) and on macOS (job `verify-macos`, which also builds the universal app with a placeholder runtime and checks its architectures and signature) with the pinned toolchain and a Rust build cache, and runs the checks above plus `scripts/check_third_party_sources.ps1`, which validates the third-party source manifests without downloading anything. Third-party actions are pinned to commit SHAs, with the release tag in a comment.
 
 `.github/workflows/audit.yml` runs weekly, on demand, and for pull requests that change a manifest or lockfile. `npm audit --omit=dev --audit-level=high` and `cargo audit` block; `npm audit` over all dependencies and the full `cargo audit` report are informational. The blocking `cargo audit` ignores only the reviewed `zip` 2.x advisories listed in that workflow, whose fixes need a semver-major `zip` upgrade; remove each ignore once `zip` is upgraded. `.github/dependabot.yml` opens weekly update pull requests for npm, Cargo and GitHub Actions, grouping minor and patch updates. Tauri npm packages and their crates arrive in separate npm and Cargo pull requests; when one moves to a new minor release, CI fails on the Tauri version check until both are updated together.
 

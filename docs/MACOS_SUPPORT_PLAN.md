@@ -1,6 +1,6 @@
 # macOS support plan
 
-**Status: Step 1 done; Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Step 5 done: universal ad-hoc-signed app and DMG, release script, Gatekeeper trial. Steps 6 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+**Status: Step 1 done; Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Step 5 done: universal ad-hoc-signed app and DMG, release script, Gatekeeper trial. Step 6 done: macOS CI job. Steps 7 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
 
 Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
 
@@ -298,7 +298,7 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - **Configuration.** Add `src-tauri/tauri.macos.conf.json` (Tauri merges it on macOS): targets `app` and `dmg`; `bundle.macOS.minimumSystemVersion`; the macOS runtime ZIP in `resources`; `bundle.macOS.signingIdentity` set to `"-"` (ad-hoc); no entitlements unless testing proves one necessary. `tauri.conf.json` keeps its Windows settings unchanged. Regenerate `src-tauri/icons/icon.icns` with every size (`npm run tauri icon`).
 - **Universal build.** `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then `npm run tauri build -- --target universal-apple-darwin`. **Check** that the pinned toolchain in `rust-toolchain.toml` lists both targets.
 - **Check the signature, no notarization.** `codesign --verify --deep --strict` must pass on the app inside the DMG (ad-hoc signature intact after bundling and universal merge). There is no notarization or stapling, and no secrets to store.
-- **Release script.** A new `scripts/build_mac_release.ps1` that mirrors `scripts/build_student_release.ps1`: clean Git tree, consistency check, runtime hash and entries, notice audit, source bundle (or `-ThirdPartySourcesZip`), `npm ci`, `--locked`, and it stages only artifacts created by that run. Output in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg`, `SHA256SUMS.txt` (LF), and a build-info file that records the commit, tool versions, runtime and source-bundle hashes, and that the app is ad-hoc signed and not notarized.
+- **Release script.** A new `scripts/build_mac_release.ps1` that mirrors `scripts/build_student_release.ps1`: clean Git tree, consistency check, runtime hash and entries, notice audit, source bundle (or `-ThirdPartySourcesZip`), `npm ci`, `--locked`, and it stages only artifacts created by that run. Output in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg`, its `.sha256` (sha256sum format, LF), and a build-info file that records the commit, tool versions, runtime and source-bundle hashes, and that the app is ad-hoc signed and not notarized.
 - **Install and uninstall.** Drag to Applications, then open it once through Open Anyway (Step 0). Per-user data in `~/Library/Application Support/edu.wvu.bioinstrumentationstudio` (the identifier in `tauri.conf.json`), recordings in the Project folder. Uninstall: drag the app to the Trash; data folders listed in the installation guide. No auto-updater, as on Windows.
 
 ### Step 5 status (2026-12-08)
@@ -343,6 +343,21 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - **Intel.** Build the universal target in the macOS job so Intel compile errors show up. Runtime behavior on Intel is tested on the borrowed Intel Mac. **Uncertain:** availability of GitHub's Intel macOS runners by then.
 - **Release builds are made locally** by the maintainer, like the Windows release; CI only checks.
 - `.github/workflows/audit.yml`: reword the justification for the ignored `zip` advisories ("This Windows-only application…"), unless Step 2 of the dependency upgrade plan (`zip` 9.7) has already removed them.
+
+### Step 6 status (2026-12-09)
+
+**Done; the first GitHub run happens with the next push.**
+
+- **`.github/workflows/ci.yml`** has a second job, `verify-macos`, on `macos-latest`. The Windows job `verify` is unchanged. The new job installs the pinned toolchain plus both Apple Rust targets, then runs the Windows job's checks in the same order:
+  - release consistency and third-party sources
+  - `npm ci`, check, build and test
+  - the placeholder runtime, written as `src-tauri/resources/arduino-runtime-macos.zip`, the name `tauri.macos.conf.json` uses
+  - `cargo fmt`, check, test and clippy, with `src-tauri/Cargo.toml`
+
+  It then builds the universal app (`tauri build --target universal-apple-darwin --bundles app`), which compiles the Intel half, and checks that the program is `arm64 x86_64` and that `codesign --verify --deep --strict` passes. It makes no DMG and uploads nothing; the app holds only the placeholder runtime. The repository is public, so macOS runner minutes are free.
+- **No Intel runner.** Building the universal app catches Intel compile errors; behavior on Intel waits for the borrowed Intel Mac (Step 8).
+- **`.github/workflows/audit.yml`:** `zip` is still 2.4.2, so the six ignores stay. The justification now covers macOS: the archive is inside the app bundle, and extraction keeps only an entry's permission bits (`mode & 0o777`), never SUID, SGID or sticky bits.
+- **Tested on this Mac:** every step of the job ran in a fresh worktree of `07582a4`, with no runtime archive, `node_modules` or build output. All steps passed: 445 frontend tests, 327 Rust tests, clippy, and the universal app build and its check. The app check's first version compared `lipo`'s output unsorted (`x86_64 arm64`) and failed; it now sorts, as `build_mac_release.ps1` does.
 
 ## 9. Step 7: documentation
 
