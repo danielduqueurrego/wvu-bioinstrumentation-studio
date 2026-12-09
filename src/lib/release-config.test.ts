@@ -127,3 +127,48 @@ describe('production Tauri frontend configuration', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// Tauri merges tauri.macos.conf.json over tauri.conf.json on macOS only; the
+// Windows bundle settings above stay as they are.
+const macConfigPath = resolve(process.cwd(), 'src-tauri', 'tauri.macos.conf.json');
+const macConfig = JSON.parse(readFileSync(macConfigPath, 'utf8')) as {
+  bundle: {
+    targets?: string[] | string;
+    resources?: Record<string, string>;
+    macOS?: {
+      minimumSystemVersion?: string;
+      signingIdentity?: string | null;
+      hardenedRuntime?: boolean;
+      entitlements?: string | null;
+    };
+  };
+};
+
+describe('macOS Tauri bundle configuration', () => {
+  it('builds the app and a DMG on macOS and keeps the NSIS target for Windows', () => {
+    expect(macConfig.bundle.targets).toEqual(['app', 'dmg']);
+    expect((config.bundle as { targets?: unknown }).targets).toBe('nsis');
+  });
+
+  it('is ad-hoc signed with no entitlements and requires macOS 13', () => {
+    // No Apple account: "-" is an ad-hoc signature, which Apple Silicon needs
+    // to run arm64 code. The bundled mdns-discovery needs macOS 12 or later.
+    const mac = macConfig.bundle.macOS;
+    expect(mac?.signingIdentity).toBe('-');
+    expect(mac?.minimumSystemVersion).toBe('13.0');
+    expect(mac?.hardenedRuntime).toBe(true);
+    expect(mac).not.toHaveProperty('entitlements');
+  });
+
+  it('installs a macOS counterpart under the name of every Windows resource', () => {
+    // The Rust code reads the same resource paths on both platforms.
+    const resources = macConfig.bundle.resources ?? {};
+    expect(Object.values(resources).sort()).toEqual([...(config.bundle.resources ?? [])].sort());
+    expect(resources['resources/arduino-runtime-macos.zip']).toBe('resources/arduino-runtime.zip');
+    expect(resources['resources/licenses/BUNDLED_COMPONENTS-macos.txt']).toBe('resources/licenses/BUNDLED_COMPONENTS.txt');
+    // Tracked files only: the macOS runtime ZIP is not in Git.
+    for (const source of Object.keys(resources).filter((path) => !path.endsWith('.zip'))) {
+      expect(existsSync(resolve(dirname(macConfigPath), source)), source).toBe(true);
+    }
+  });
+});

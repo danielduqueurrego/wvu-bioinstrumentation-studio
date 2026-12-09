@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
+    "targets": ["app", "dmg"],
     "resources": {
       "resources/arduino-runtime-macos.zip": "resources/arduino-runtime.zip",
       "resources/arduino-runtime-manifest-macos.json": "resources/arduino-runtime-manifest.json",
@@ -8,6 +9,11 @@
       "resources/licenses/NOTICE.txt": "resources/licenses/NOTICE.txt",
       "resources/licenses/BUNDLED_COMPONENTS-macos.txt": "resources/licenses/BUNDLED_COMPONENTS.txt",
       "resources/licenses/bossac-LICENSE.txt": "resources/licenses/bossac-LICENSE.txt"
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": true
     }
   }
 }

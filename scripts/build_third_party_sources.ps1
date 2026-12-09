@@ -246,6 +246,18 @@ function New-EmptyDirectory {
   }
 }
 
+# Deletes a folder this script created. Go makes its module cache read-only;
+# Remove-Item -Force clears read-only files on Windows, but on macOS a file in
+# a read-only folder cannot be deleted, so the folders are made writable first.
+function Remove-OwnTree {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  if (-not $IsWindows) {
+    & /bin/chmod -R u+w $Path
+    if ($LASTEXITCODE -ne 0) { throw "chmod -R u+w failed for $Path." }
+  }
+  Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
 function Test-PathInside {
   param([string]$Child, [string]$Parent)
   $separator = [IO.Path]::DirectorySeparatorChar
@@ -993,7 +1005,7 @@ if ($Clean) {
   foreach ($old in @(Get-ChildItem -LiteralPath $WorkRoot -Directory -Force)) {
     if (Test-Path -LiteralPath (Join-Path $old.FullName $RunMarker) -PathType Leaf) {
       Write-Host "Deleting earlier run folder $($old.FullName) (-Clean)."
-      Remove-Item -LiteralPath $old.FullName -Recurse -Force
+      Remove-OwnTree $old.FullName
     }
   }
 }
@@ -1453,7 +1465,7 @@ try {
     # the logs and build-log.txt stay for review.
     foreach ($large in @('dl', 'go', 'stage', 'runtime', "$BundleName.zip")) {
       $path = Join-Path $Run $large
-      if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+      if (Test-Path -LiteralPath $path) { Remove-OwnTree $path }
     }
   }
 }

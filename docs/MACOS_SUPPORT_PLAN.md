@@ -1,6 +1,6 @@
 # macOS support plan
 
-**Status: Step 1 done (except the Gatekeeper trial); Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Steps 5 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+**Status: Step 1 done; Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Step 5 done: universal ad-hoc-signed app and DMG, release script, Gatekeeper trial. Steps 6 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
 
 Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
 
@@ -45,7 +45,7 @@ The application runs only on Windows x64 (NSIS and MSI installers). Students wit
 1. **No Apple account is needed.** The app is ad-hoc signed during the build (`codesign --sign -`), which needs no certificate; Apple Silicon Macs refuse to run arm64 code without at least that. Consequences for students, documented in Step 7 and tested in Step 8:
    - The first time they open each new version, macOS refuses it ("cannot verify that it is free of malware"). They open **System Settings → Privacy & Security**, click **Open Anyway** and confirm with their password. Since macOS 15 the Control-click → Open shortcut no longer bypasses this.
    - Macs managed by an organization may forbid apps from unidentified developers. Students' own Macs allow the Open Anyway route.
-   - The release publishes `SHA256SUMS.txt`, as the Windows release does, so a student can check the DMG before overriding the warning.
+   - The release publishes the DMG's SHA-256 (`<dmg>.sha256`, as the Windows ZIP has one), so a student can check the DMG before overriding the warning.
 2. **Scope change.** When the work starts, the maintainer updates the "Windows teaching software" statements in [AGENTS.md](../AGENTS.md), the [README](../README.md) and [SECURITY.md](../SECURITY.md) (Step 7 lists the rest).
 3. **Minimum macOS version.** Proposed: macOS 13 Ventura. **Check** in Step 1 that Tauri 2, arduino-cli 1.6.0 and the core's tools support it.
 4. **Test hardware.** The Apple Silicon MacBook lent by IT, an **Intel Mac** (borrow from IT) for the Intel half of the universal app, UNO R4 WiFi boards, a USB-C to USB-C cable, a common USB-C hub, an exFAT USB stick, and the logic analyzer used for the Windows timing checks.
@@ -102,7 +102,11 @@ dfu-util `0.11.0-arduino5` and openocd `0.11.0-arduino2` are also x86_64 only; t
 - Copy CSV path worked ("CSV path copied"); the Ctrl+C hint appears only when the clipboard fails.
 - **⌘Q during a recording quit at once, with no prompt, and left an unfinished `….bmeg.part` with no metadata or CSV.** This is data loss, not a cosmetic difference: the quitting change in Step 2 is required before any Mac release.
 
-**5. Gatekeeper trial: pending.** It needs a built app bundle in a DMG, and its open question (whether tools the app extracts run without a prompt) needs Step 2's extraction fix first. The "Rosetta not installed" case can't be tried on this Mac, where Rosetta is already installed.
+**5. Gatekeeper trial (2026-12-08, Step 5's universal build of 1.1.0, Apple Silicon, macOS 27.2.1, administrator account).** This Mac is managed by WVU (Jamf); Gatekeeper is on (`spctl --status`: assessments enabled).
+- **A browser download from this Mac itself is not a valid trial.** Safari did not quarantine a DMG it downloaded from `http://127.0.0.1`, so the app opened with no prompt. Safari does quarantine real internet downloads (`0183;…;Safari;…`). Later trials must download from the internet, or set exactly the attribute Safari writes (`xattr -w com.apple.quarantine "0183;<hex time>;Safari;<UUID>" <dmg>`).
+- **With the quarantine attribute,** after dragging the app to Applications, the first open shows **"WVU Bioinstrumentation Studio" Not Opened**: *Apple could not verify "WVU Bioinstrumentation Studio" is free of malware that may harm your Mac or compromise your privacy.* The buttons are **Move to Trash** and **Done**, plus a **?** help button. Students must click **Done**, never Move to Trash. **System Settings → Privacy & Security → Open Anyway**, then a password or Touch ID confirmation, opened the app. macOS then records the approval (the quarantine flags change from `0183` to `01c3`), and later launches open with no prompt. The wording of the confirmation dialog after Open Anyway was not recorded; record it in Step 8.
+- **The tools the app unpacks run with no prompt.** The app unpacked its runtime afresh to `~/Library/Application Support/WVU-BMEG/rt`; none of its 74 programs carries a quarantine attribute. The board was found, and **Restore WVU Firmware completed** in 37 s with no macOS prompt: compile 23.7 s (60,120 bytes, under Rosetta), upload with bossac through the bootloader port, verification on `/dev/cu.usbmodem1101`. The job record names the runtime's Arduino CLI 1.6.0, commit `057340b` and sketch `86221c10…`.
+- **Still to try (Step 8):** a standard account; macOS 13; an Intel Mac; a Mac that is not managed by WVU. Students' own Macs are unmanaged, and an organization's policy can forbid Open Anyway.
 
 ## 4. Step 2: backend platform work
 
@@ -297,6 +301,42 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - **Release script.** A new `scripts/build_mac_release.ps1` that mirrors `scripts/build_student_release.ps1`: clean Git tree, consistency check, runtime hash and entries, notice audit, source bundle (or `-ThirdPartySourcesZip`), `npm ci`, `--locked`, and it stages only artifacts created by that run. Output in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg`, `SHA256SUMS.txt` (LF), and a build-info file that records the commit, tool versions, runtime and source-bundle hashes, and that the app is ad-hoc signed and not notarized.
 - **Install and uninstall.** Drag to Applications, then open it once through Open Anyway (Step 0). Per-user data in `~/Library/Application Support/edu.wvu.bioinstrumentationstudio` (the identifier in `tauri.conf.json`), recordings in the Project folder. Uninstall: drag the app to the Trash; data folders listed in the installation guide. No auto-updater, as on Windows.
 
+### Step 5 status (2026-12-08)
+
+**Done, with the release script tested end to end; distribution still waits for 1.2.0** (version bump, Step 8 hardware acceptance, Step 9).
+
+**What was added:**
+- **`src-tauri/tauri.macos.conf.json`:**
+  - targets `app` and `dmg`
+  - `minimumSystemVersion` **13.0**. The bundled tools need macOS 12 or later (mdns-discovery's Mach-O minimum is 12.0, the others 10.7 to 11.0), and 13 is the plan's minimum.
+  - `signingIdentity` `"-"` (ad-hoc) with the hardened runtime and no entitlements
+  - the macOS runtime, manifest and notice under the Windows resource names
+
+  `tauri.conf.json` is unchanged.
+- **Icons:** `src-tauri/icons/icon.icns` already holds every size from 16 to 1024 px (`iconutil -c iconset`), so nothing was regenerated.
+- **Universal build:** `npm run tauri -- build --target universal-apple-darwin -- --locked` makes the app and the DMG. It needs both Rust targets for the pinned toolchain (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). `rust-toolchain.toml` is unchanged, so Windows builds don't download macOS libraries. A clean build takes about 4.5 minutes on this Mac.
+- **`scripts/build_mac_release.ps1`**, the macOS counterpart of `scripts/build_student_release.ps1`. Before building it checks:
+  - the same release gates on the macOS files: clean tree, consistency check, pinned runtime SHA-256 and entries (platform included), notice audit with `-NoticeFile`, third-party sources, `npm ci`, `cargo --locked`, all tests
+  - that both Rust targets are installed
+
+  After building, it checks the app and then the app inside the read-only mounted DMG:
+  - one program, the explicit main binary, universal (`arm64 x86_64`)
+  - `codesign --verify --deep --strict` passes, with `Signature=adhoc`, the hardened runtime and sealed resources
+  - `Info.plist` version, executable, identifier and `LSMinimumSystemVersion`
+  - the bundled runtime, manifest and notices equal the reviewed files
+  - the DMG holds only the app and an Applications link
+
+  It compiles and bundles the app with `tauri build --bundles app`, then makes the DMG with `tauri bundle --bundles app,dmg` (naming the app too, because `tauri bundle` deletes any bundle it was not asked for). On this WVU-managed Mac, Sophos's on-access scanner can hold the temporary volume that `hdiutil create` mounts for about a minute after a large build, and `hdiutil` then fails with "Resource busy" (even for a one-file image). The script retries only that error, up to 5 times, 60 seconds apart; any other failure stops it at once.
+
+  It stages in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg` with its `.sha256` (a separate name, so it never collides with the Windows assets on the same release page), the macOS build-info file, and the macOS source bundle.
+- `src/lib/release-config.test.ts` tests the macOS bundle settings. `build_third_party_sources.ps1` now deletes Go's read-only module cache on macOS (`Remove-OwnTree`); before this fix, a run without `-KeepRunFolder` or an external `-GoModCache` failed at its final cleanup.
+
+**The built app** (1.1.0, from `057340b` plus these changes): 218 MB, DMG 195 MB (UDZO). `codesign` reports `flags=0x10002(adhoc,runtime)`, `Sealed Resources … files=7`, `Format=app bundle with Mach-O universal (x86_64 arm64)`; `spctl --assess` rejects it, as expected for an app that is not notarized. `LSApplicationCategoryType` is `public.app-category.education`. See Step 1, item 5 for the Gatekeeper trial with this build.
+
+**Release-script test:** passed (exit 0) on 2026-12-08, in a scratch worktree of `057340b` with these changes copied in. The worktree's macOS sources manifest used 1.1.0 names, because the repository is still at version 1.1.0; the committed manifest keeps the 1.2.0 names. The full run, without `-ThirdPartySourcesZip`, rebuilt the source bundle (274,285,017 bytes, SHA-256 `9e49756c…`), passed every gate and the 327 Rust tests, and built the universal app. Both app checks passed, on the built app and on the app in the mounted DMG. It staged `WVU-Bioinstrumentation-Studio-1.1.0-macOS-universal.dmg` (204,726,296 bytes, SHA-256 `e94000d2…`) with its `.sha256`, the build-info file and the source bundle. That run's DMG step worked on the first try. Two earlier runs failed with "Resource busy" and led to the retry, and the retry was tested against a stand-in `npm`: it retries a busy error, stops at once on any other error, and gives up after 5 tries. These test artifacts carry version 1.1.0 and are not for distribution.
+
+**Not done here:** the DMG window keeps Tauri's default layout (app and Applications side by side, no background image). Step 8 checks the build on Intel, macOS 13 and a standard account.
+
 ## 8. Step 6: continuous integration
 
 - **macOS job** in `.github/workflows/ci.yml` on `macos-latest` (arm64): release-consistency and third-party checks, `npm ci`, check, build and test, the placeholder runtime ZIP (with `zip`, or `Compress-Archive` in pwsh), and `cargo fmt`, check, test and clippy. Use `src-tauri/Cargo.toml`: the Windows job's `src-tauri\Cargo.toml` fails on macOS when passed to cargo.
@@ -311,7 +351,7 @@ Update when the work lands, not before:
 - [README](../README.md): scope sentence, requirements (macOS version, Rosetta on Apple Silicon), port examples.
 - [AGENTS.md](../AGENTS.md): scope, invariants per platform (for example "`CREATE_NO_WINDOW` and the Windows GUI subsystem on Windows; process groups and the keep-awake assertion on macOS"), and the macOS release pipeline.
 - [SECURITY.md](../SECURITY.md): supported platforms and what to report.
-- [Installation](INSTALLATION.md): a new "Install on macOS" section (DMG, the Open Anyway steps with screenshots for the minimum and the latest macOS, checking `SHA256SUMS.txt`, Rosetta, data locations, uninstall).
+- [Installation](INSTALLATION.md): a new "Install on macOS" section (DMG, the Open Anyway steps with screenshots for the minimum and the latest macOS, checking the DMG's `.sha256`, Rosetta, data locations, uninstall).
 - [Student quick start](STUDENT_QUICK_START.md): the first-launch Open Anyway steps, Finder instead of File Explorer, `cu.usbmodem…` port names, the macOS backup location.
 - [Troubleshooting](TROUBLESHOOTING.md): "cannot be opened" / "damaged" messages on first launch, Rosetta missing, port busy on macOS, keeping the Mac awake (closing the lid sleeps it), USB-C hubs.
 - [Developer Guide](DEVELOPER_GUIDE.md): macOS prerequisites (Xcode Command Line Tools, Node 22, rustup, PowerShell 7), the dev sandbox on macOS (an app-data override instead of `LOCALAPPDATA`), and Safari Web Inspector instead of the WebView2 remote-debugging section.
@@ -357,7 +397,7 @@ The rest of the list (ECG completeness, Stop reason, unplug mid-recording, clean
 ## 11. Step 9: release and course rollout
 
 - Release **1.2.0** for Windows and macOS from one tagged commit. Shared code changed, so repeat the **Windows** hardware acceptance too.
-- Release notes: macOS requirements (minimum version, Rosetta on Apple Silicon), that the DMG is not notarized and needs Open Anyway on first launch, how to check `SHA256SUMS.txt`, and where Mac data lives.
+- Release notes: macOS requirements (minimum version, Rosetta on Apple Silicon), that the DMG is not notarized and needs Open Anyway on first launch, how to check the DMG's `.sha256`, and where Mac data lives.
 - Course instructions for Mac students (download, first launch, Rosetta, Restore).
 - The firmware rollout rule is unchanged: same build ID on both platforms; update every computer that connects to course boards before restoring boards.
 
@@ -365,6 +405,6 @@ The rest of the list (ECG completeness, Stop reason, unplug mid-recording, clean
 
 - **Rosetta dependency.** gcc `7-2017q4` has no arm64 macOS build, so Apple Silicon needs Rosetta 2. Apple has announced that Rosetta will be phased out in a future macOS; a later Renesas core with arm64 tools would remove the dependency, but changing the core changes the firmware toolchain and needs its own review.
 - **Unsigned distribution.** Apple keeps tightening Gatekeeper (macOS 15 removed the Control-click bypass); a future macOS could make unnotarized apps harder to open. Managed Macs may block them outright. Students may take the warning for a broken app, which adds support questions. If that happens, signing can be added without changing the app: WVU could enroll as an organization under Apple's membership fee waiver for accredited educational institutions (needs WVU's D-U-N-S number and approval), then add notarization to Step 5 and switch the runtime's binaries to Developer ID signatures.
-- **Extracted tools and Gatekeeper.** Expected to run without prompts because the app writes them itself; Step 1's trial confirms it before Step 4.
+- **Extracted tools and Gatekeeper.** Confirmed on 2026-12-08 (Step 1, item 5): after Open Anyway, the tools the app unpacks carry no quarantine attribute and run with no prompt. Repeat the check on each new macOS release, since Apple may change how files written by an app from an unidentified developer are treated.
 - **Intel coverage.** Needs a borrowed Intel Mac; CI may not have Intel runners.
 - **WKWebView differences.** Rendering and live-plot performance (uPlot at 1 kHz) are only known after testing on macOS; WebView2-specific debugging tools don't apply.
