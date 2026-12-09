@@ -22,7 +22,7 @@ Report vulnerabilities privately through GitHub private vulnerability reporting:
 
 Please include:
 
-- The application version and installer type (NSIS setup or MSI), and the Windows version.
+- The application version and installer type (NSIS setup, MSI, or the macOS disk image), and the Windows or macOS version. On a Mac, say whether it has Apple Silicon or an Intel processor.
 - The firmware build shown in **Advanced details**, if the board is involved.
 - The affected part: the desktop application, the WVU reference firmware, a lab definition, or a build or release script.
 - What an attacker or a faulty input could do, and what it would need (for example local access, a crafted lab file, or a crafted recording).
@@ -39,10 +39,10 @@ This is a teaching project maintained on a best-effort basis. The maintainer aim
 
 In scope:
 
-- The Windows desktop application (`src/`, `src-tauri/`), including lab-file import, recording files, and how the application bundles, extracts, and runs the Arduino tools.
+- The desktop application for Windows and macOS (`src/`, `src-tauri/`), including lab-file import, recording files, and how the application bundles, extracts, and runs the Arduino tools.
 - The WVU reference firmware (`firmware/reference_unor4wifi/`) and the USB protocol.
-- The release and build scripts (`scripts/`), the installers they produce, and the GitHub workflows.
+- The release and build scripts (`scripts/`), the installers and disk images they produce, and the GitHub workflows.
 
 Hardware-safety problems are welcome too, even when they are not classic security bugs: for example a D4, D5, or D6 output that stays HIGH after Stop, a fault, or the board watchdog, or the red and IR LEDs driven HIGH at the same time.
 
-Out of scope: vulnerabilities in third-party components themselves (Arduino CLI and tools, Tauri, WebView2, Rust crates, npm packages). Report those to their upstream projects. Do tell us if the way this project bundles or uses them makes a problem worse.
+Out of scope: vulnerabilities in third-party components themselves (Arduino CLI and tools, Tauri, WebView2, macOS's WebKit, Rust crates, npm packages). Report those to their upstream projects. Do tell us if the way this project bundles or uses them makes a problem worse.

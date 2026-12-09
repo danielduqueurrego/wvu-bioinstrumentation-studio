@@ -1,6 +1,6 @@
 # Architecture
 
-WVU Bioinstrumentation Studio is a Tauri 2 desktop application with a Svelte/TypeScript frontend and a Rust backend. The Arduino UNO R4 WiFi runs the repository-controlled reference firmware.
+WVU Bioinstrumentation Studio is a Tauri 2 desktop application for Windows and macOS with a Svelte/TypeScript frontend and a Rust backend. The Arduino UNO R4 WiFi runs the repository-controlled reference firmware.
 
 ```mermaid
 flowchart LR
@@ -35,6 +35,19 @@ flowchart LR
 | Calibration | `calibration.rs` |
 | Project and Output folder paths | `project_paths.rs` |
 | Application log | `app_log.rs` |
+| Windows and macOS differences: app data and Documents folders, serial-port listing, the Rosetta check | `platform.rs` |
+
+### Windows and macOS
+
+One code base builds both apps. Where the systems differ, the code is in `platform.rs` or behind `cfg(windows)` / `cfg(target_os = "macos")`, and the Windows branch is the code earlier versions ran:
+
+- **Data folders.** `%LOCALAPPDATA%` on Windows; `~/Library/Application Support` on macOS, with the same folder names (`WVU Bioinstrumentation Studio`, `WVU-BMEG`). The default Project folder is `Documents/BMEG 420L` on both.
+- **Serial ports.** macOS lists each board twice, as `/dev/cu.*` and `/dev/tty.*`; the `tty` entries are left out everywhere the app lists ports.
+- **Arduino CLI processes.** A Windows Job Object with `CREATE_NO_WINDOW`; on macOS, a process group per command (see [Firmware readiness and recovery](#firmware-readiness-and-recovery)).
+- **Keep-awake.** A Windows power request; on macOS an `NSProcessInfo` activity (see [Capture worker](#capture-worker)).
+- **Quitting.** On macOS, the application menu's **Quit** (⌘Q) is an ordinary menu item that closes the window, so the window-close guard below applies. Quitting from the Dock, logging out and shutting down end the app without asking it (tao does not implement `applicationShouldTerminate`), so a recording running then is left as `.bmeg.part`.
+- **Arduino runtime.** Each app carries its own archive (see [Labs and runtime](#labs-and-runtime)).
+- **Page texts.** `src/lib/platform.ts` reads the platform from the web view's user agent and gives the few texts that differ (Finder, ⌘C, `/` in folder previews, port wording).
 
 ### Commands off the main thread
 
@@ -103,7 +116,7 @@ Restore runs as follows:
 
 - It is refused while more than one UNO R4 is connected.
 - It compiles the controlled sketch with the app-owned Arduino runtime. A board that already runs the native-USB WVU firmware must be double-reset by hand within 90 s to reach upload mode.
-- Arduino CLI children run in a kill-on-close Windows Job Object with timeouts and `CREATE_NO_WINDOW`.
+- Arduino CLI children run in a kill-on-close Windows Job Object with timeouts and `CREATE_NO_WINDOW`. On macOS each command leads its own process group (`process_group(0)`), which is sent SIGKILL on cancel, timeout, the end of the command and app exit, so `bossac` and the compiler never outlive it.
 - Cancel is refused once the job reaches `Uploading`, and the window cannot be closed while a firmware job is active.
 
 **Reset board and retry** was retired: it could not reach the native-USB firmware. Recovery is Retry connection, then Verify, then Restore.
@@ -121,7 +134,7 @@ A recording runs on one worker thread:
 7. **Stop.** STOP is always sent. The worker then waits up to 300 ms for a STATUS newer than STOP and drains the tail. A STOP whose write timed out, or that is unanswered after 100 ms, is sent again (at most twice, each extending the wait by up to 100 ms).
 8. **Finalize.** The recording is always finalized, whatever ended it: a user Stop, the timed end, window close, disconnect, the storage guard, or a fault.
 
-While a recording runs, a Windows power request (`PowerSetRequest`, `PowerRequestSystemRequired`) keeps the PC from sleeping. It is held from the worker's start through finalization.
+While a recording runs, a Windows power request (`PowerSetRequest`, `PowerRequestSystemRequired`) keeps the PC from sleeping. On macOS an `NSProcessInfo` activity (`UserInitiated | LatencyCritical`) keeps the Mac from idle sleep and the app out of App Nap. Either is held from the worker's start through finalization (`KEEP_AWAKE_ACTIVE` and `KEEP_AWAKE_RELEASED` in the log). Neither stops a closed laptop lid from sleeping the computer.
 
 **Storage guard.** It stops the recording (as `storage_guard`) when free space falls below 250 MiB plus the projected size of the recording's CSV. It warns below 1 GiB free, or earlier by the same margin when the CSV reserve raises the stop threshold. A failed free-space query is logged and is not fatal.
 
@@ -175,9 +188,11 @@ The page's decisions live in pure TypeScript modules in `src/lib/`, tested by th
 | `storage.ts` | Storage |
 | `lab-catalog.ts`, `lab-authoring.ts` | The Lab Manager |
 | `session-types.ts` | Mirrors the Rust status types |
+| `platform.ts` | Windows or macOS, and the texts that differ |
 
 ## Labs and runtime
 
 - Lab definitions describe course acquisition, display defaults, supported conversion types, allowed duration modes, and required firmware capabilities. Factory definitions in `profiles/` are immutable. Local instructor revisions are explicit records in a catalog file that is written atomically under a cross-process lock. Apart from recovery after an interrupted save, the only write without a user action is a one-time startup migration at load, under that lock and after a backup copy (`op_amp_builtin_v1`, which retires the old Op Amp Lab copy of General Analog; see [Lab Configuration](LAB_CONFIGURATION.md#catalog-file)).
 - Start sends the lab's `profile_version`. The backend refuses to start if the active revision changed after the page loaded it, and the Lab Manager is disabled while recording.
 - The Arduino runtime ships inside the installer and is extracted under a cross-process lock to `%LOCALAPPDATA%\WVU-BMEG\rt`. When that path has 60 or more characters (the bundled compiler's limit), `resolve_runtime_root` uses `%ProgramData%\WVU-BMEG-<id>\rt`, a per-user folder with a protected access list (the user, SYSTEM and Administrators), or reports `runtime_path_too_long` ([Developer Guide](DEVELOPER_GUIDE.md#runtime-folder-and-the-compilers-path-limit), [Troubleshooting](TROUBLESHOOTING.md#arduino-tools-cannot-be-set-up-for-this-windows-account)). The extracted files are checked at startup, and Repair Arduino tools re-extracts them. A failed Repair reports `previous_runtime_kept` after checking that the tools already in use are still complete on disk; the page then keeps their state, so Restore stays available. Production CLI processes are launched by Rust with hidden Windows console creation and no shell.
+- On macOS the app carries `arduino-runtime-macos.zip` (revision 1, platform `macos-x86_64`, packaged as `resources/arduino-runtime.zip`) and extracts it to `~/Library/Application Support/WVU-BMEG/rt` with each file's Unix permissions; there is no path-length limit or `%ProgramData%` fallback. Its tools are x86_64 programs, so on Apple Silicon the app checks that Intel programs can run (`intel_programs_can_run` in `platform.rs`) before preparing or repairing the runtime, and reports `rosetta_missing` when Rosetta 2 is not installed.

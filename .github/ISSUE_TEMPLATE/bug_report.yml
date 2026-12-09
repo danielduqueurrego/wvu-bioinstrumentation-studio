@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Application version
-      description: "Shown in Windows Settings > Apps > Installed apps, in the installer file name, or as app_version in a recording's .metadata.json."
+      description: "Shown in Windows Settings > Apps > Installed apps, on a Mac in Finder's Get Info for the app, in the installer or disk image file name, or as app_version in a recording's .metadata.json."
       placeholder: "1.1.0"
     validations:
       required: true
@@ -23,6 +23,7 @@ body:
       options:
         - "NSIS setup (..._x64-setup.exe)"
         - "MSI package (..._x64.msi)"
+        - "macOS disk image (...-macOS-universal.dmg)"
         - "Built from source"
         - "Not sure"
     validations:
@@ -36,15 +37,16 @@ body:
     validations:
       required: true
   - type: input
-    id: windows
+    id: os
     attributes:
-      label: Windows version
-      placeholder: "Windows 11 24H2"
+      label: Operating system and version
+      description: "On a Mac, also say Apple Silicon or Intel (Apple menu > About This Mac)."
+      placeholder: "Windows 11 24H2, or macOS 15.2 on Apple Silicon"
   - type: input
     id: board
     attributes:
       label: Board and port
-      description: "For example: Arduino UNO R4 WiFi on COM5"
+      description: "For example: Arduino UNO R4 WiFi on COM5, or on /dev/cu.usbmodem1101 on a Mac"
   - type: input
     id: lab
     attributes:

@@ -116,6 +116,21 @@ Run these with the real runtime and an Arduino UNO R4 WiFi, using one applicatio
 - Regenerate installer, MSI, ZIP, manifest, and SHA-256 values for each candidate.
 - Verify the icon, no-console behavior, offline startup, and student-facing copy.
 
+## macOS disk image
+
+From 1.2.0, each release also has a Mac disk image, built on a Mac from the same commit as the Windows installers.
+
+- Use the real, hash-pinned `src-tauri/resources/arduino-runtime-macos.zip`, never the CI placeholder:
+  - `shasum -a 256 src-tauri/resources/arduino-runtime-macos.zip` equals `macos_arduino_runtime_archive_sha256` in `release/release-manifest.json` (macOS runtime revision 1: `49a975afb4137d89ea465873251a5ee41c85af052e6115505b0396de25b546f1`).
+  - The macOS notice audit passes: `pwsh -NoProfile -File scripts/audit_bundled_runtime_notices.ps1 -ArchivePath src-tauri/resources/arduino-runtime-macos.zip -EntriesPath release/arduino-runtime-entries-macos.json -NoticeFile BUNDLED_COMPONENTS-macos.txt`.
+  - `cargo run --manifest-path src-tauri/Cargo.toml --example runtime_smoke -- ~/wvu-smoke` prints `PASS` on Apple Silicon (with Rosetta 2) and, when one is available, on an Intel Mac. Then delete `~/wvu-smoke`.
+- `release/third-party-sources-macos.json` names this version (`bundle_name`, `applies_to.app_versions`, `applies_to.installers`).
+- Run `pwsh -NoProfile -File scripts/build_mac_release.ps1` from a clean work tree, with network access and Go, or with `-ThirdPartySourcesZip` for a bundle built earlier ([macOS release script](DEVELOPER_GUIDE.md#macos-release-script)). It must end with both app checks, "The built app" and "The app in the DMG": universal (arm64, x86_64), ad-hoc signed with the hardened runtime, macOS 13.0 or later.
+- In `dist/`, `shasum -a 256 -c` passes for the DMG's `.sha256` and the macOS source bundle's `.sha256`. Keep `...-macOS-build-info.txt` with the release records.
+- **First launch.** Download the DMG through a web browser (a file copied from a USB stick or a local server may lack the quarantine mark that makes macOS check it: `xattr -p com.apple.quarantine <dmg>` must print a value) onto a Mac that has never run this version. Drag the app to Applications and open it: macOS shows **Not Opened**; **Done**, then **Open Anyway** in Privacy & Security, opens it, and the next launch opens with no prompt. Never a "damaged" message. Confirm that [Installation](INSTALLATION.md#first-launch-open-anyway) matches the screens, from an administrator and from a standard account.
+- Run the macOS hardware acceptance (Step 8 of the [macOS support plan](MACOS_SUPPORT_PLAN.md)) on Apple Silicon and Intel, on macOS 13 and the latest macOS. It follows [Hardware acceptance](#hardware-acceptance) with macOS substitutions (`pmset -g assertions` for `powercfg /requests`, `/dev/cu.usbmodem…` for COMx, ⌘Q and sleep checks).
+- Dragging the app to the Trash keeps Project folders, recordings and the data folders that [Installation](INSTALLATION.md#uninstall-on-a-mac) lists.
+
 ## Upgrade from the previous release
 
 Test in Windows Sandbox or a disposable virtual machine, never on a lab or maintainer computer. Install the previous release, create a Project folder with a recording, then install the candidate. After each upgrade, confirm:
@@ -155,6 +170,7 @@ After the NSIS upgrades, `HKLM\SOFTWARE\West Virginia University Department of C
   - **1.1.0 rollout rule:** it tells instructors to **update the app on every computer that connects to the course boards first (lab computers, instructors' laptops, and students' own installations), then restore every board once**, and to have students update before the boards are restored. A 1.0.x computer reports a restored board as **Firmware update required**, and its Restore would put build `0x00010006` back.
   - It describes the upgrade from 1.0.x only as the [upgrade tests](#upgrade-from-the-previous-release) showed it.
   - It mentions the third-party source bundle attached to the release.
+  - From 1.2.0, for Macs: the requirements (macOS 13 or later; Rosetta 2 on Apple Silicon for firmware restore), that the disk image is not notarized and needs **Open Anyway** once per version, how to check the DMG's `.sha256`, and where Mac data lives.
 - Before the commit the release is built from, `CHANGELOG.md`, the release notes, and the user and developer guides have no pre-release wording ("not published yet", "prepared but not released", tests still to run, branch names). They go into the tag and stay on `master`; the open status belongs in the [handoff](AGENT_HANDOFF.md) only.
 - **1.0.x source bundle.** `WVU-Bioinstrumentation-Studio-1.0.x-third-party-sources.zip` (SHA-256 `b97bd698…`) and its `.sha256` have been attached to v1.0.0-v1.0.2 since 2026-11-19. Leave `release/third-party-sources-runtime3.json` unchanged. A note about it in those release bodies is optional and needs the maintainer's approval. The 1.1 notices do not depend on it: `BUNDLED_COMPONENTS.txt` and the 1.1 bundle's README point to `release/third-party-sources-runtime3.json` and the issue form for OpenOCD and dfu-util.
 - Confirm no secrets, recordings, personal calibration files, or developer paths are tracked.
@@ -166,5 +182,5 @@ Only when the maintainer asks:
 
 - Tag `v<version>` (an annotated tag, like the earlier releases) on the commit recorded in `...-build-info.txt`, the commit the release was built from.
 - Create the GitHub release with `RELEASE_NOTES_<version>.md` as the body.
-- Attach the NSIS setup, the MSI, the distribution ZIP and its `.sha256`, `SHA256SUMS.txt`, and the third-party source bundle with its `.sha256`. The source bundle is published with the installers, never later.
-- After publishing, download the source bundle and the ZIP from the release page and check them against their `.sha256` files.
+- Attach the NSIS setup, the MSI, the distribution ZIP and its `.sha256`, `SHA256SUMS.txt`, and the third-party source bundle with its `.sha256`. From 1.2.0, also attach the macOS disk image and its `.sha256`, and the macOS source bundle with its `.sha256`. Each source bundle is published with its installers, never later.
+- After publishing, download the source bundles, the ZIP and the DMG from the release page and check them against their `.sha256` files.

@@ -1,6 +1,6 @@
 # macOS support plan
 
-**Status: Step 1 done; Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Step 5 done: universal ad-hoc-signed app and DMG, release script, Gatekeeper trial. Step 6 done: macOS CI job. Steps 7 to 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
+**Status: Step 1 done; Steps 2 and 3 implemented on branch `macos-support` (2026-12-08), not yet merged or tested on Windows. Step 4 done: runtime built, hardware-tested and license-reviewed. Step 5 done: universal ad-hoc-signed app and DMG, release script, Gatekeeper trial. Step 6 done: macOS CI job. Step 7 done: user, developer and release documentation. Steps 8 and 9 not started.** Written on **2026-12-07** against `master` at `281cbd3` (1.1.0 prepared, not released), from a read of the source, runs of the portable PowerShell checks on an Apple Silicon MacBook, and upstream download pages. File and function references below were checked on that date; line numbers drift, so search by function name.
 
 Statements marked **Uncertain** could not be confirmed from upstream sources or local tests. Statements marked **Check** are things to confirm while doing the step.
 
@@ -299,7 +299,7 @@ Implemented on branch `macos-support`. Windows texts and behavior are unchanged.
 - **Universal build.** `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then `npm run tauri build -- --target universal-apple-darwin`. **Check** that the pinned toolchain in `rust-toolchain.toml` lists both targets.
 - **Check the signature, no notarization.** `codesign --verify --deep --strict` must pass on the app inside the DMG (ad-hoc signature intact after bundling and universal merge). There is no notarization or stapling, and no secrets to store.
 - **Release script.** A new `scripts/build_mac_release.ps1` that mirrors `scripts/build_student_release.ps1`: clean Git tree, consistency check, runtime hash and entries, notice audit, source bundle (or `-ThirdPartySourcesZip`), `npm ci`, `--locked`, and it stages only artifacts created by that run. Output in `dist/`: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg`, its `.sha256` (sha256sum format, LF), and a build-info file that records the commit, tool versions, runtime and source-bundle hashes, and that the app is ad-hoc signed and not notarized.
-- **Install and uninstall.** Drag to Applications, then open it once through Open Anyway (Step 0). Per-user data in `~/Library/Application Support/edu.wvu.bioinstrumentationstudio` (the identifier in `tauri.conf.json`), recordings in the Project folder. Uninstall: drag the app to the Trash; data folders listed in the installation guide. No auto-updater, as on Windows.
+- **Install and uninstall.** Drag to Applications, then open it once through Open Anyway (Step 0). Per-user data in `~/Library/Application Support/WVU Bioinstrumentation Studio` and `WVU-BMEG/rt` (Step 2 kept the Windows folder names), recordings in the Project folder. Uninstall: drag the app to the Trash; data folders listed in the installation guide. No auto-updater, as on Windows.
 
 ### Step 5 status (2026-12-08)
 
@@ -376,6 +376,28 @@ Update when the work lands, not before:
 - [Architecture](ARCHITECTURE.md): the platform module, process groups, the keep-awake assertion.
 - [Release checklist](RELEASE_CHECKLIST.md): macOS packaging, the ad-hoc signature check, and the macOS hardware acceptance from Step 8.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) and the issue templates in `.github/ISSUE_TEMPLATE/` (operating system and version fields, installer type).
+
+### Step 7 status (2026-12-09)
+
+**Done.** The documents describe the macOS app as built in Steps 2 to 6, as available "from version 1.2.0".
+
+- **Student and instructor guides:**
+  - [Installation](INSTALLATION.md) has an "Install on macOS" section: the disk image, the first-launch **Open Anyway** steps with the dialog text from the Step 1 trial (click **Done**, never **Move to Trash**), checking the DMG with `shasum -a 256 -c`, Rosetta on Apple Silicon, data locations, update and uninstall. The shared sections point to it.
+  - [Student quick start](STUDENT_QUICK_START.md): the first launch, `/dev/cu.usbmodem…` ports, `/` in Output folders, Finder, and ⌘Q, Dock-quit and lid-close behavior.
+  - [Troubleshooting](TROUBLESHOOTING.md): new sections for "The Arduino tools need Rosetta" and "macOS says the app cannot be opened or is damaged", plus Mac paths, USB-C, and the `.bmeg.part` left by quitting from the Dock or shutting down.
+  - The [README](../README.md) and [SECURITY.md](../SECURITY.md) name both platforms, the Mac requirements, and the disk image.
+- **Maintainer documents:**
+  - [AGENTS.md](../AGENTS.md): the scope (Windows and macOS; Windows behavior unchanged), the macOS invariants (process groups, keep-awake, the `/dev/tty.*` filter, the ⌘Q guard), and `build_mac_release.ps1`.
+  - [Architecture](ARCHITECTURE.md): a "Windows and macOS" section, process groups, the `NSProcessInfo` keep-awake, the macOS runtime and the Rosetta check, `platform.ts`.
+  - [Developer guide](DEVELOPER_GUIDE.md): macOS prerequisites, `/` paths, the sandbox on macOS, Web Inspector instead of the WebView2 DevTools port, the universal build, "macOS runtime" and "macOS release script" sections, and the macOS source manifest in "Changing the application version".
+  - [Release checklist](RELEASE_CHECKLIST.md): a "macOS disk image" section (runtime pin, audit, `runtime_smoke`, the release script, checksums, a first launch from a browser download with the quarantine mark, Step 8) and the macOS assets in the release notes and publish steps.
+  - Issue templates: an "Operating system and version" field (with Apple Silicon or Intel), the disk image as an installer type, a `/dev/cu.usbmodem…` port example, and the macOS source bundle in the source-request form.
+- **Script change:** `scripts/start_dev_sandbox.ps1` now runs on macOS. It checks for `arduino-runtime-macos.zip` and refuses `-RemoteDebuggingPort`, which is WebView2-only. Tested here: the dev app's data, log and runtime extraction all went to the sandbox folder.
+- **Unchanged:** [Third-party notices](THIRD_PARTY_NOTICES.md), which Step 4 already covered. The Instructor guide, Hardware, Lab configuration and USB protocol documents describe nothing that differs on a Mac.
+- **Not done here:**
+  - `scripts/check_environment.ps1` still checks only the Windows prerequisites; the Developer guide says so.
+  - No screenshots: the README's are from Windows, and the Open Anyway screens are described in text. The confirmation dialog after **Open Anyway** and the standard-account behavior are still to record in Step 8; the Installation text must then be checked against them.
+  - The 1.2.0 changelog and release notes are part of Step 9.
 
 ## 10. Step 8: hardware testing on macOS
 

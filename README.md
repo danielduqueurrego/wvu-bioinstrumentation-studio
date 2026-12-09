@@ -1,6 +1,6 @@
 # WVU Bioinstrumentation Studio
 
-WVU Bioinstrumentation Studio is a Windows desktop application for BMEG 420L. It acquires, visualizes, calibrates, and saves synchronized biomedical-instrumentation signals from an Arduino UNO R4 WiFi and course hardware.
+WVU Bioinstrumentation Studio is a desktop application for Windows and, from version 1.2.0, macOS, made for BMEG 420L. It acquires, visualizes, calibrates, and saves synchronized biomedical-instrumentation signals from an Arduino UNO R4 WiFi and course hardware.
 
 Teaching use only — not a medical device. Follow BMEG 420L lab instructions and instructor safety procedures. Do not use this software for diagnosis or clinical decisions.
 
@@ -45,7 +45,7 @@ The **Board** card lists the connected UNO R4 WiFi boards next to **Refresh Boar
 - **No board selected**
 - **Checking…**
 - **Not checked**
-- **Ready on COM5**
+- **Ready on COM5** (on a Mac, for example **Ready on /dev/cu.usbmodem1101**)
 - **Port busy**
 - **No WVU firmware**
 - **Needs attention**
@@ -104,16 +104,17 @@ The folder paths in these screenshots show an example Project folder, `C:\Users\
 
 ## Requirements
 
-- Windows x64, primarily Windows 11.
+- Windows x64, primarily Windows 11; or, from version 1.2.0, macOS 13 (Ventura) or later on Apple Silicon or Intel. On Apple Silicon, restoring the firmware needs Apple's Rosetta 2, because the included Arduino compiler is an Intel program; the app explains how to install it.
 - Arduino UNO R4 WiFi.
 - The relevant BMEG 420L course hardware and instructor-approved setup.
-- Administrator approval to install the primary system-wide installer; the application runs normally without elevation after installation.
+- On Windows, administrator approval to install the primary system-wide installer; the application runs normally without elevation after installation.
+- On a Mac, one **Open Anyway** in **System Settings > Privacy & Security** the first time each version is opened: the Mac app is not notarized by Apple ([Installation](docs/INSTALLATION.md#first-launch-open-anyway)).
 
 ## Getting started
 
 1. [Install the application](docs/INSTALLATION.md).
 2. Connect the Arduino UNO R4 WiFi and open the application.
-3. Check the **Board** card: it should read **Ready on COMx**. Otherwise use the action it offers (Verify Firmware or Restore WVU Firmware).
+3. Check the **Board** card: it should read **Ready on COMx** (on a Mac, **Ready on /dev/cu.usbmodem…**). Otherwise use the action it offers (Verify Firmware or Restore WVU Firmware).
 4. Select a Project folder, choose the assigned course lab, and set an Output folder for the trial.
 5. Check that **Source** in the recording bar is **Hardware**, then select **Start recording**.
 6. Retrieve the generated files from the **Last recording** card or the selected Project/Output folder.

@@ -26,7 +26,13 @@ Not redirected: WebView2's own browser data (for example localStorage), which
 Tauri also places through the Known Folder API. Delete the sandbox folder to
 start fresh; .gitignore excludes the default .dev-sandbox folder.
 
-Tauri needs src-tauri\resources\arduino-runtime.zip. With the CI placeholder
+macOS: the same two variables redirect the data that normally lives in
+~/Library/Application Support (the application reads LOCALAPPDATA there for
+this purpose). WebKit's own browser data stays in ~/Library. -RemoteDebuggingPort
+is WebView2-only; use Safari's Web Inspector instead (docs/DEVELOPER_GUIDE.md).
+
+Tauri needs src-tauri\resources\arduino-runtime.zip (on macOS,
+src-tauri/resources/arduino-runtime-macos.zip). With the CI placeholder
 archive (see .github/workflows/ci.yml) the Simulator, labs and recordings work,
 but firmware restore cannot.
 
@@ -34,7 +40,7 @@ but firmware restore cannot.
 Absolute path of the sandbox folder. Defaults to <repository>\.dev-sandbox.
 
 .PARAMETER RemoteDebuggingPort
-Optional WebView2 remote-debugging port (1024-65535).
+Optional WebView2 remote-debugging port (1024-65535). Windows only.
 
 .EXAMPLE
 pwsh -NoProfile -File scripts\start_dev_sandbox.ps1 -RemoteDebuggingPort 9222
@@ -61,7 +67,13 @@ $SandboxRoot = [IO.Path]::GetFullPath($SandboxRoot)
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
   throw 'npm was not found. Install Node.js 22 or later (see docs/DEVELOPER_GUIDE.md).'
 }
-$runtimeArchive = Join-Path $repositoryRoot 'src-tauri\resources\arduino-runtime.zip'
+# $IsMacOS does not exist in Windows PowerShell 5.1, where it is $null.
+$onMac = [bool]$IsMacOS
+if ($onMac -and $PSBoundParameters.ContainsKey('RemoteDebuggingPort')) {
+  throw '-RemoteDebuggingPort is WebView2-only. On macOS, use Safari''s Web Inspector (see docs/DEVELOPER_GUIDE.md).'
+}
+$runtimeArchiveName = if ($onMac) { 'arduino-runtime-macos.zip' } else { 'arduino-runtime.zip' }
+$runtimeArchive = Join-Path (Join-Path (Join-Path $repositoryRoot 'src-tauri') 'resources') $runtimeArchiveName
 if (-not (Test-Path -LiteralPath $runtimeArchive -PathType Leaf)) {
   throw "Missing $runtimeArchive. Copy the real archive or create the CI placeholder described in .github/workflows/ci.yml."
 }

@@ -4,7 +4,7 @@ For resuming development after a computer reset or transferring work to another 
 
 ## Prerequisites
 
-Development is Windows-first. Install:
+Development works on Windows and on macOS. On Windows, install:
 
 - Git and Node.js 22 or later with npm (`package.json` `engines`; CI uses Node 22).
 - Rust through rustup with the MSVC host. `rust-toolchain.toml` pins the exact Rust version with rustfmt and Clippy; rustup installs it the first time cargo runs in the repository (or run `rustup toolchain install`). Change that pin deliberately and rerun every check, because a new Clippy can fail `-D warnings` on unchanged code.
@@ -12,7 +12,16 @@ Development is Windows-first. Install:
 - PowerShell 7.2 or later (`pwsh`) for `scripts/build_student_release.ps1`, `build_arduino_runtime.ps1`, `build_third_party_sources.ps1` and `check_third_party_sources.ps1`. The other scripts also run in Windows PowerShell 5.1.
 - Go (for example `winget install GoLang.Go`) only to build the third-party source bundles; see [Third-party source bundles](#third-party-source-bundles).
 
-`scripts/check_environment.ps1` checks these read-only and exits with code 1 when something required is missing; `-ReportPath` saves a copy. An Arduino IDE is not required for the distributed application; developers who run hardware tools outside the app need the approved UNO R4 environment.
+On macOS (13 or later, Apple Silicon or Intel), install:
+
+- The Xcode Command Line Tools (`xcode-select --install`), which include Git and the C toolchain Rust needs. The full Xcode is not required.
+- Node.js 22 or later with npm.
+- Rust through rustup, as above. For the universal (Apple Silicon and Intel) build, also `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- PowerShell 7.2 or later (`pwsh`), for every script in `scripts/`.
+- On Apple Silicon, Rosetta 2 (`softwareupdate --install-rosetta --agree-to-license`) to run the macOS Arduino runtime's compiler: firmware restore, `runtime_smoke` and `build_arduino_runtime_macos.ps1`.
+- Go only to build the third-party source bundles.
+
+`scripts/check_environment.ps1` checks the Windows prerequisites read-only and exits with code 1 when something required is missing; `-ReportPath` saves a copy. It does not check a Mac yet. An Arduino IDE is not required for the distributed application; developers who run hardware tools outside the app need the approved UNO R4 environment.
 
 ## Setup and checks
 
@@ -28,7 +37,9 @@ cargo test --manifest-path src-tauri\Cargo.toml --locked
 cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-Build the frontend before `npm test`: a release-configuration test requires `build/index.html`. `--locked` makes cargo fail instead of silently rewriting an out-of-date `Cargo.lock`. Cargo needs `src-tauri/resources/arduino-runtime.zip`; see [Bundled Arduino runtime](#bundled-arduino-runtime).
+On macOS, write the paths with `/` (`--manifest-path src-tauri/Cargo.toml`, `scripts/check_release_consistency.ps1`): cargo takes a backslash there as part of the file name.
+
+Build the frontend before `npm test`: a release-configuration test requires `build/index.html`. `--locked` makes cargo fail instead of silently rewriting an out-of-date `Cargo.lock`. Cargo needs `src-tauri/resources/arduino-runtime.zip`, and on macOS `src-tauri/resources/arduino-runtime-macos.zip`; see [Bundled Arduino runtime](#bundled-arduino-runtime).
 
 `scripts/check_release_consistency.ps1` compares the application version in `package.json`, the `package-lock.json` root, `Cargo.toml`, the `Cargo.lock` root package, `tauri.conf.json` and `release/release-manifest.json`; requires a `CHANGELOG.md` heading and `RELEASE_NOTES_<version>.md` for it; and checks the firmware protocol, build and device ID, the reference `.ino` SHA-256, and the Arduino CLI and core versions against the manifest and the Rust constants. It also requires each Tauri npm package (`@tauri-apps/api`, `@tauri-apps/plugin-*`) in `package-lock.json` to share its major.minor release with the matching crate (`tauri`, `tauri-plugin-*`) in `Cargo.lock`, because `tauri build` refuses a mismatch. It requires `src-tauri/resources/licenses/LICENSE.txt` and `NOTICE.txt`, which the installers ship, to be byte-identical to the root `LICENSE` and `NOTICE` and to be listed in `tauri.conf.json` `bundle.resources`, and the `Copyright` line in `NOTICE` to equal `bundle.copyright`; after editing `NOTICE`, copy it over `NOTICE.txt` unchanged. It requires `bundle.windows.nsis.template` to be `nsis/installer.nsi`, and that template to match the installed Tauri CLI (see [Re-syncing the NSIS template](#re-syncing-the-nsis-template)). Comparisons are exact, including case. It lists every mismatch and exits with code 1. CI and the release script run it, so bump all of these together.
 
@@ -53,6 +64,7 @@ To keep a development session away from your real lab catalog, calibration prese
 - **Release builds.** They ignore `WVU_STUDIO_DEV_LOCAL_DATA`.
 - **Starting fresh.** Delete the folder; Git ignores `.dev-sandbox/`.
 - **CI placeholder runtime.** With the CI placeholder `arduino-runtime.zip`, the Board card (or, with Source = Hardware, the message under the recording bar) reports that the Arduino tools need attention, and firmware restore cannot work. The Simulator, labs, calibration and recordings work normally.
+- **macOS.** The script works the same way (`pwsh -NoProfile -File scripts/start_dev_sandbox.ps1`): the app reads `LOCALAPPDATA` in place of `~/Library/Application Support`, and WebKit's own browser data stays in `~/Library`. It needs `arduino-runtime-macos.zip` and refuses `-RemoteDebuggingPort` (see the next section). The macOS runtime has no path-length limit, so the default sandbox folder works for a firmware restore.
 - **Real runtime.** The runtime goes to `<sandbox>\WVU-BMEG\rt`, never elsewhere. The compiler needs that path to be shorter than 60 characters (see [Runtime folder and the compiler's path limit](#runtime-folder-and-the-compilers-path-limit)); the default `.dev-sandbox` under a typical repository path is longer, so use `-SandboxRoot C:\wvu-sbx` to restore firmware from the sandbox.
 
 ### Driving and screenshotting the window
@@ -72,9 +84,11 @@ When you refresh the README screenshots:
 
 The DevTools port gives full control of the page; use it only on a development machine.
 
+On macOS, the page runs in WKWebView, which has no DevTools port. In a development build (`npm run tauri dev`), right-click the page and choose **Inspect Element** to open WebKit's Web Inspector, or use Safari's **Develop** menu (turn it on under Safari Settings > Advanced). The README screenshots are taken on Windows.
+
 ### Production build
 
-Use `npm run tauri build` for a production executable and installers. It runs the frontend production build and packages the configured local `build` directory into Tauri. Do **not** treat `cargo build --release` as a production application build: it does not package the frontend assets and can open a localhost error page.
+Use `npm run tauri build` for a production executable and installers. On macOS, `npm run tauri -- build --target universal-apple-darwin -- --locked` builds the universal app and its DMG under `src-tauri/target/universal-apple-darwin/release/bundle/`; `src-tauri/tauri.macos.conf.json`, which Tauri merges over `tauri.conf.json` on macOS, sets the macOS targets, resources and ad-hoc signature. It runs the frontend production build and packages the configured local `build` directory into Tauri. Do **not** treat `cargo build --release` as a production application build: it does not package the frontend assets and can open a localhost error page.
 
 `src-tauri/build.rs` embeds the source commit (`git rev-parse HEAD`) as `GIT_COMMIT`, which firmware restore logs record as `git_revision`. An explicit `GIT_COMMIT` environment variable takes precedence. Outside a Git work tree, or without `git`, the value is simply absent (`null`); the build never fails for that reason. The commit does not show uncommitted changes, so build releases from a clean tree.
 
@@ -91,8 +105,10 @@ Use `npm run tauri build` for a production executable and installers. It runs th
 - `src-tauri/nsis/`: the NSIS template the setup is built from, its unmodified upstream copy, and a README (see [Re-syncing the NSIS template](#re-syncing-the-nsis-template)).
 - `src-tauri/icons/`: only the icons `tauri.conf.json` `bundle.icon` lists (the Windows build uses `icon.ico`). If you regenerate them with `npm run tauri icon`, delete the Android, iOS and Microsoft Store (`Square*Logo.png`, `StoreLogo.png`) outputs it adds.
 - `scripts/build_student_release.ps1`: canonical distribution build script (PowerShell 7.2).
+- `scripts/build_mac_release.ps1`: the macOS distribution build script (see [macOS release script](#macos-release-script)).
+- `src-tauri/tauri.macos.conf.json`: the macOS bundle settings. `src-tauri/src/platform.rs` and `src/lib/platform.ts` hold most Windows and macOS differences ([Architecture](ARCHITECTURE.md#windows-and-macos)).
 - `scripts/check_release_consistency.ps1`: version, firmware and runtime metadata check used by CI and the release script.
-- `scripts/build_arduino_runtime.ps1`, `scripts/build_third_party_sources.ps1`, `scripts/check_third_party_sources.ps1`, `scripts/audit_bundled_runtime_notices.ps1`: the offline Arduino runtime, its corresponding-source bundles and its notices (see [Bundled Arduino runtime](#bundled-arduino-runtime)). `release/arduino-runtime-entries.json`, `release/third-party-sources*.json` and `release/arduino-runtime-4.inventory.txt` are their inputs and records.
+- `scripts/build_arduino_runtime.ps1`, `scripts/build_third_party_sources.ps1`, `scripts/check_third_party_sources.ps1`, `scripts/audit_bundled_runtime_notices.ps1`: the offline Arduino runtime, its corresponding-source bundles and its notices (see [Bundled Arduino runtime](#bundled-arduino-runtime)). `release/arduino-runtime-entries.json`, `release/third-party-sources*.json` and `release/arduino-runtime-4.inventory.txt` are their inputs and records. `scripts/build_arduino_runtime_macos.ps1` builds the macOS runtime, recorded in `release/arduino-runtime-entries-macos.json`, `release/third-party-sources-macos.json` and `release/arduino-runtime-macos-1.inventory.txt` (see [macOS runtime](#macos-runtime)).
 - `src-tauri/examples/runtime_smoke.rs`: offline compile test of the bundled runtime.
 - `scripts/check_environment.ps1`: read-only check of the development prerequisites.
 - `scripts/start_dev_sandbox.ps1`: `npm run tauri dev` with disposable app data.
@@ -198,6 +214,15 @@ pwsh -NoProfile -File scripts\build_arduino_runtime.ps1 -OutputZip C:\wvu-rtout\
 
 After a rebuild, in one change: bump `bundle_revision` (so installed copies extract the new runtime) in both runtime manifests, update `arduino_cli_version` and `arduino_runtime_archive_sha256` in `release/release-manifest.json`, `release/arduino-runtime-entries.json`, `release/third-party-sources.json` (with a new source bundle), `BUNDLED_COMPONENTS.txt`, [Third-Party Notices](THIRD_PARTY_NOTICES.md), the inventory under `release/`, and the handoff's irreplaceable-asset hash. Then run the audit, `runtime_smoke`, the full check list and a hardware restore.
 
+### macOS runtime
+
+The macOS app carries its own archive, `src-tauri/resources/arduino-runtime-macos.zip` (not tracked either), which `tauri.macos.conf.json` packages as `resources/arduino-runtime.zip` with `arduino-runtime-manifest-macos.json`. The reviewed archive is **macOS runtime revision 1**, platform `macos-x86_64`: the same Arduino CLI `1.6.0`, core `1.6.0` and tool versions as Windows revision 4, in Arduino's unchanged x86_64 macOS builds. SHA-256 `49a975afb4137d89ea465873251a5ee41c85af052e6115505b0396de25b546f1` (198,499,375 bytes), pinned as `macos_arduino_runtime_archive_sha256` in `release/release-manifest.json`. One archive serves every Mac: the compiler and bossac exist for macOS only as x86_64 programs, so they run under Rosetta 2 on Apple Silicon.
+
+- The app extracts it to `~/Library/Application Support/WVU-BMEG/rt` with the Unix permissions stored in the ZIP. There is no path-length limit on macOS, and Arduino's build cache stays inside the runtime folder.
+- Audit it with `pwsh -NoProfile -File scripts/audit_bundled_runtime_notices.ps1 -ArchivePath src-tauri/resources/arduino-runtime-macos.zip -EntriesPath release/arduino-runtime-entries-macos.json -NoticeFile BUNDLED_COMPONENTS-macos.txt`.
+- `runtime_smoke` uses the macOS archive and manifest on a Mac and isolates the compile with `HOME` and `TMPDIR`: `cargo run --manifest-path src-tauri/Cargo.toml --example runtime_smoke -- ~/wvu-smoke`.
+- `scripts/build_arduino_runtime_macos.ps1` (PowerShell 7.2 on a Mac; work folder `~/wvu-rtbuild-macos`) rebuilds it from pinned inputs, the macOS counterpart of `build_arduino_runtime.ps1`: it proves an offline compile in a simulated home folder whose path has spaces, keeps every file byte-identical (none re-signed or merged), and writes the ZIP with Unix modes, its `.sha256` and the inventory. After a rebuild, bump the macOS `bundle_revision` and update the files listed above, as for Windows.
+
 ### Third-party source bundles
 
 The runtime holds GPL and LGPL programs, so every release publishes their corresponding source beside its installers. `release/third-party-sources.json` describes the bundle for the current runtime (`WVU-Bioinstrumentation-Studio-1.1.0-third-party-sources`) and `release/third-party-sources-runtime3.json` the one for 1.0.0 to 1.0.2 (`WVU-Bioinstrumentation-Studio-1.0.x-third-party-sources`). Each lists every component with its version, SPDX license, paths in the runtime, source URL, SHA-256, Git commit, published checksum, and the bundle's README text: the project description, build directions, license references, and, for the OpenOCD and dfu-util builds whose exact source only Arduino holds, what the bundle contains instead.
@@ -213,6 +238,7 @@ pwsh -NoProfile -File scripts\build_third_party_sources.ps1 -Manifest release\th
 - **New pins.** After adding a component or changing a version, leave its `sha256` or `vendor` values empty, review the downloads, and run once with `-RecordHashes`: it fills only empty values and never replaces a pinned one.
 - **Folders.** The default work folder is `C:\wvu-srcbuild` (marked `.wvu-third-party-sources`; a non-empty unmarked folder is refused). Each run uses its own subfolder; a successful run deletes its downloads and Go caches and keeps `logs\` and `build-log.txt` unless `-KeepRunFolder`. `-Clean` deletes earlier run folders. `-DownloadCache` and `-GoModCache` reuse verified downloads across runs.
 - **Checks without downloads.** `-ValidateOnly` checks one manifest. `scripts/check_third_party_sources.ps1`, which CI and the release script run, validates both, requires every pin, and checks that the current manifest covers the runtime: the versions and archive SHA-256 in the runtime and release manifests, every tool and platform folder and root file in `release/arduino-runtime-entries.json`, and every removed tool. `-VerifyBundle <bundle>.zip` checks a finished bundle against its manifest, read only and without Go: the wrapper folder and entry names, every file against `SHA256SUMS.txt`, the manifest copy, every component's pinned SHA-256, every vendor ZIP's content pins, and no other file. Run it on every bundle before publishing it.
+- **macOS bundle.** `release/third-party-sources-macos.json` describes `WVU-Bioinstrumentation-Studio-<version>-macOS-third-party-sources`, the macOS runtime's bundle, built the same way on a Mac (`-Manifest release/third-party-sources-macos.json -Runtime src-tauri/resources/arduino-runtime-macos.zip`). The default work folder there is `~/wvu-srcbuild`.
 - **Releases.** `scripts/build_student_release.ps1` builds the bundle for the release version into `dist\`, or checks one given with `-ThirdPartySourcesZip` (its `.sha256`, then `-VerifyBundle`) and copies it there. The bundle is attached to the GitHub release with the installers.
 - **Published bundles.** The 1.0.x bundle (SHA-256 `b97bd698…`) has been attached to the v1.0.0-v1.0.2 releases since 2026-11-19. Leave `release/third-party-sources-runtime3.json` unchanged, so that the published bundle keeps verifying against it. The 1.1.0 bundle (SHA-256 `a55586d4…`, built from the current `release/third-party-sources.json`) is published with the v1.1.0 release; the [handoff](AGENT_HANDOFF.md#runtime-revision-4-and-the-third-party-source-bundles) records its status and where the built copy is kept.
 
@@ -222,17 +248,30 @@ pwsh -NoProfile -File scripts\build_third_party_sources.ps1 -Manifest release\th
 
 For 1.1.0, pass the bundle that was already built: `pwsh -NoProfile -File scripts\build_student_release.ps1 -ThirdPartySourcesZip <folder>\WVU-Bioinstrumentation-Studio-1.1.0-third-party-sources.zip`, with its `.sha256` beside it. The file name must be exactly that.
 
+### macOS release script
+
+`scripts/build_mac_release.ps1` runs only on a Mac, with PowerShell 7.2 and both Rust Apple targets installed. It runs the same gates as the Windows script on the macOS files: a clean work tree (`-AllowDirty` overrides it for a reviewed test build), the consistency check, the pinned macOS runtime SHA-256 and entries, the notice audit with `-NoticeFile BUNDLED_COMPONENTS-macos.txt`, the source manifests, `npm ci`, every check with `--locked`, and the source bundle (built, or verified with `-ThirdPartySourcesZip`; `-SourcesDownloadCache` and `-GoExe` are passed to the bundle build). It then builds the universal app, makes the DMG with `tauri bundle` (retrying only `hdiutil`'s "Resource busy", which an on-access virus scanner such as Sophos can cause for about a minute after a large build), and checks both the built app and the app inside the read-only mounted DMG:
+
+- one universal (`arm64 x86_64`) program, the explicit main binary
+- `codesign --verify --deep --strict`, an ad-hoc signature with the hardened runtime
+- the `Info.plist` version, identifier and minimum macOS 13.0
+- the bundled runtime, manifest and notices equal to the reviewed files
+
+It stages in `dist/` only files from that run: `WVU-Bioinstrumentation-Studio-<version>-macOS-universal.dmg` and its `.sha256`, `WVU-Bioinstrumentation-Studio-<version>-macOS-build-info.txt`, and the macOS source bundle with its `.sha256`. The macOS names never collide with the Windows assets on the same release page.
+
+The app is signed ad hoc (`signingIdentity` `"-"`), not with a Developer ID, and is not notarized: the project has no Apple Developer account. Students open each new version once with **Open Anyway** ([Installation](INSTALLATION.md#first-launch-open-anyway)).
+
 ## Changing the application version
 
 To prepare a version, for example 1.1.0:
 
 1. Set it in `package.json`, the `package-lock.json` root (both `version` fields), `src-tauri/Cargo.toml` and the `src-tauri/Cargo.lock` root package, `src-tauri/tauri.conf.json`, and `release/release-manifest.json`.
 2. Give the changes a `## <version>` heading in `CHANGELOG.md`, and add `RELEASE_NOTES_<version>.md` at the repository root; it becomes the body of the GitHub release. When the firmware build changes, the notes must tell instructors to update the app on every computer that connects to the course boards (lab computers, instructors' laptops, and students' own installations) before restoring any board, then to restore every board once, and not to restore a board from a computer that still runs an older app.
-3. Point `release/third-party-sources.json` at the version: `bundle_name` (`WVU-Bioinstrumentation-Studio-<version>-third-party-sources`), `applies_to.app_versions` and `applies_to.installers`. Every release publishes its own source bundle, so this needs a new bundle even when the runtime is unchanged. Leave `release/third-party-sources-runtime3.json` as it is (see [Third-party source bundles](#third-party-source-bundles)).
+3. Point `release/third-party-sources.json` at the version: `bundle_name` (`WVU-Bioinstrumentation-Studio-<version>-third-party-sources`), `applies_to.app_versions` and `applies_to.installers`. Every release publishes its own source bundle, so this needs a new bundle even when the runtime is unchanged. Point `release/third-party-sources-macos.json` at the version the same way (its `bundle_name` ends in `-macOS-third-party-sources`, and its installer is the DMG). Leave `release/third-party-sources-runtime3.json` as it is (see [Third-party source bundles](#third-party-source-bundles)).
 4. Run `scripts/check_release_consistency.ps1` and `scripts/check_third_party_sources.ps1`; both must pass. The release script also refuses a source manifest that does not name the version. Then follow the [Release Checklist](RELEASE_CHECKLIST.md).
 
 ## Firmware
 
-The application restores only `firmware/reference_unor4wifi/reference_unor4wifi.ino`. Production external commands are launched by the Rust backend with hidden Windows-console creation and captured output. Keep the D4/D5/D6 safe-LOW and pulse-ox mutual-exclusion invariants intact. Protocol 0.4 records firmware-measured timestamps for every synchronized record, advances pulse-state deadlines absolutely (with a minimum-settle guard in both pulse-ox modes), and uses bounded raw-batch and nonblocking transmit queues; do not move packet encoding, CRC construction, or serial writes into any acquisition timing path (simultaneous, legacy 4-state, or LED-sequenced). A firmware build change needs every computer that connects to the course boards (students' own installations included) updated before any board is restored ([USB Protocol](USB_PROTOCOL.md#current-reference)).
+The application restores only `firmware/reference_unor4wifi/reference_unor4wifi.ino`. Production external commands are launched by the Rust backend with hidden Windows-console creation (on macOS, in their own process group) and captured output. Keep the D4/D5/D6 safe-LOW and pulse-ox mutual-exclusion invariants intact. Protocol 0.4 records firmware-measured timestamps for every synchronized record, advances pulse-state deadlines absolutely (with a minimum-settle guard in both pulse-ox modes), and uses bounded raw-batch and nonblocking transmit queues; do not move packet encoding, CRC construction, or serial writes into any acquisition timing path (simultaneous, legacy 4-state, or LED-sequenced). A firmware build change needs every computer that connects to the course boards (students' own installations included) updated before any board is restored ([USB Protocol](USB_PROTOCOL.md#current-reference)).
 
 Any edit to the `.ino`, even a comment, changes its SHA-256. That hash is pinned in `src-tauri/src/reference_firmware.rs`, in `release/release-manifest.json`, and in exact-source tests, and `check_release_consistency.ps1` compares them. A functional change also needs a new firmware build ID (add it to `ACCEPTED_LAB_FIRMWARE_BUILDS` in `profiles.rs` and keep every older build there), `required_firmware.build` raised only in the labs that use the new build's features (see [Lab Configuration](LAB_CONFIGURATION.md)), a bench test, and a Restore on every course board after every computer that connects to them is updated. Keep [USB Protocol](USB_PROTOCOL.md) in step with `protocol.rs` and the sketch. Firmware changes waiting for such a build are listed under deferred decisions in the [handoff](AGENT_HANDOFF.md#deferred-decisions).

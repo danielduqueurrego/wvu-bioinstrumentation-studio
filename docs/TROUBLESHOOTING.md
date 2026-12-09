@@ -6,6 +6,8 @@ The message center under the recording bar shows one problem at a time, usually 
 
 The Board card says **No board selected**. Confirm that the Arduino UNO R4 WiFi is connected directly by USB, then select **Refresh Board**. Close Arduino IDE, Serial Monitor, Serial Plotter, and any other program using the board. When exactly one UNO R4 WiFi is found, it is selected and verified automatically. When several are found, choose one from the list.
 
+On a Mac with only USB-C ports, use a USB-C to USB-C cable (the board has a USB-C connector) or a USB-C adapter. If the board is not found through a hub or dock, connect it directly.
+
 ## No WVU firmware (firmware update required)
 
 Select the detected board and use **Verify Firmware**. If the Board card then shows **No WVU firmware**, select **Restore WVU Firmware**.
@@ -59,13 +61,13 @@ The board stopped delivering data for seven seconds. The recording ends instead 
 
 The board reported a firmware error and stopped acquiring. Advanced details shows the error code; the codes are listed in [USB Protocol](USB_PROTOCOL.md#error_message-codes).
 
-The most common cause is the board's command watchdog (code 7): the board received no command from the computer for five seconds, usually because the computer paused. The application keeps Windows from sleeping while it records, but closing a laptop lid or a forced sleep can still interrupt a recording.
+The most common cause is the board's command watchdog (code 7): the board received no command from the computer for five seconds, usually because the computer paused. The application keeps Windows or macOS from sleeping while it records, but closing a laptop lid or a forced sleep can still interrupt a recording.
 
 The saved samples are kept. Verify the firmware, then start a new recording.
 
 ## Board disconnected during recording
 
-The application finalizes the available raw data as incomplete and reports the disconnect. Reconnect the board, select **Refresh Board** (the COM number may change), verify the firmware, and start a new session. Recordings are never concatenated across a disconnect.
+The application finalizes the available raw data as incomplete and reports the disconnect. Reconnect the board, select **Refresh Board** (the COM number, or on a Mac the `/dev/cu.usbmodem…` name, may change), verify the firmware, and start a new session. Recordings are never concatenated across a disconnect.
 
 ## The recording was not saved completely
 
@@ -75,6 +77,7 @@ The **Last recording** card marks each file ✓ Saved or ✗ Not saved and gives
 - **Recording stopped early.** When free space falls below 250 MiB plus room for the CSV, the recording stops early and is saved.
 - **No CSV.** If only the CSV is missing, the raw `.bmeg` and the metadata are still complete. The metadata's `csv_error` says why.
 - **`.bmeg.part` file.** A raw file that could not be finished keeps the name `.bmeg.part`. Files are never deleted or overwritten.
+- **Quitting on a Mac.** **⌘Q** and closing the window save a running recording first. Quitting from the Dock's menu, logging out, restarting, or shutting down end the app at once, and a recording running then is left as a `.bmeg.part` file.
 
 ## Arduino tools problem
 
@@ -82,11 +85,26 @@ If the message under the recording bar says **The Arduino tools need attention**
 
 - **What Repair does.** It extracts the offline Arduino tools included with the application again; nothing is downloaded. It is unavailable while a recording or board operation is running; finish or stop that first.
 - **Automatic check.** The app also checks the prepared tools at every start and extracts them again if a file is missing or its size changed, for example after an antivirus scan. This check compares each file's presence and size, not its content.
-- **Where the tools are.** They are kept in `%LOCALAPPDATA%\WVU-BMEG\rt`, outside the installation folder, so reinstalling alone does not replace them; use Repair first. On an account with a long Windows profile folder name they are kept in `%ProgramData%\WVU-BMEG-<id>\rt` instead (see the next section).
+- **Where the tools are.** They are kept in `%LOCALAPPDATA%\WVU-BMEG\rt` (on a Mac, `~/Library/Application Support/WVU-BMEG/rt`), outside the installation folder, so reinstalling alone does not replace them; use Repair first. On an account with a long Windows profile folder name they are kept in `%ProgramData%\WVU-BMEG-<id>\rt` instead (see the next section).
 - **If Repair fails.** When the tools already in place are still complete (for example another program held a file, so nothing was replaced), they are kept and **Restore WVU Firmware** stays available; the information line says why the repair failed. Otherwise the Board card asks for Repair again.
 - **If the tools are missing.** If the app or Repair reports that the included tools are missing or incomplete, reinstall the course distribution. Repair is not offered then, because it cannot help. Share Advanced details or the diagnostic log with the instructor.
 
 Simulator recordings still work while the tools need attention.
+
+## The Arduino tools need Rosetta
+
+On a Mac with Apple Silicon, the included Arduino compiler and upload tool run through Apple's Rosetta 2, because they exist only as Intel programs. When Rosetta is not installed, the message says **The Arduino tools need Rosetta**.
+
+1. Open Terminal and run `softwareupdate --install-rosetta --agree-to-license`. It needs Internet access once, and may ask for an administrator's password.
+2. Select **Repair Arduino tools**. It checks for Rosetta again and prepares the tools.
+
+Simulator recordings still work. Intel Macs and Windows never show this message.
+
+## macOS says the app cannot be opened or is damaged
+
+- **"Not Opened" on the first launch.** macOS shows **"WVU Bioinstrumentation Studio" Not Opened** because the app is not notarized by Apple. This is expected once per version. Click **Done**, never **Move to Trash**, then open **System Settings > Privacy & Security** and click **Open Anyway** ([Installation](INSTALLATION.md#first-launch-open-anyway)).
+- **No Open Anyway button.** A Mac managed by an organization can forbid apps that are not notarized. Ask its IT support, or use a lab computer.
+- **"Damaged" or "can't be opened" every time.** The download or the copied app is broken. Delete the app from Applications, download the disk image again, check it against its `.sha256` file ([Installation](INSTALLATION.md#check-the-download)), and drag the app to Applications again. Do not run Terminal commands from the Internet that remove macOS's security attributes.
 
 ## Arduino tools cannot be set up for this Windows account
 
@@ -106,7 +124,7 @@ After a failed connection, select **Retry connection**. This is a new handshake 
 
 ## Diagnostic information
 
-The collapsed **Advanced details** section contains firmware/protocol, connection, and recent error information. Application logs are stored in the per-user application-data folder (`%LOCALAPPDATA%\WVU Bioinstrumentation Studio\logs`) and can be shared with an instructor without including recordings.
+The collapsed **Advanced details** section contains firmware/protocol, connection, and recent error information. Application logs are stored in the per-user application-data folder (`%LOCALAPPDATA%\WVU Bioinstrumentation Studio\logs`; on a Mac, `~/Library/Application Support/WVU Bioinstrumentation Studio/logs`) and can be shared with an instructor without including recordings.
 
 ## Live plot starts with a brief jump
 

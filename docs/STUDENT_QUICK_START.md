@@ -1,19 +1,19 @@
 # Student Quick Start
 
-1. Before your first lab, install the version of WVU Bioinstrumentation Studio that your instructor names (for example 1.1.0), over any older version, and connect the Arduino UNO R4 WiFi.
-2. Open the application and check the status in the **Board** card, for example **Ready on COM5**. The card always shows the one action that fits; **Verify Firmware** and **Restore WVU Firmware** are always available, as that action or under **More board actions**.
+1. Before your first lab, install the version of WVU Bioinstrumentation Studio that your instructor names (for example 1.1.0), over any older version, and connect the Arduino UNO R4 WiFi. On a Mac, drag the app from the disk image to **Applications**. The first time you open it, macOS says it is **Not Opened**: click **Done** (never **Move to Trash**), then **Open Anyway** in **System Settings > Privacy & Security** ([Installation](INSTALLATION.md#first-launch-open-anyway)).
+2. Open the application and check the status in the **Board** card, for example **Ready on COM5** (on a Mac, a port such as **Ready on /dev/cu.usbmodem1101**). The card always shows the one action that fits; **Verify Firmware** and **Restore WVU Firmware** are always available, as that action or under **More board actions**.
 3. If the Board card shows **No WVU firmware** or **Older WVU firmware**, select **Restore WVU Firmware** and follow the steps in the restore window. (**Newer WVU firmware** means the app on this computer is out of date: tell your instructor.)
    - Connect only this one UNO board.
    - If the window asks you to **press the RESET button twice quickly**, do so before the countdown ends.
    - Do not unplug the board while it says "Writing firmware".
 4. Choose a writable **Project folder**.
 5. Select the lab assigned by your instructor.
-6. Enter an optional relative **Output folder** for this trial, such as `Participant01\Trial03`.
+6. Enter an optional relative **Output folder** for this trial, such as `Participant01\Trial03` (on a Mac, `Participant01/Trial03`; either separator works on both).
 7. Choose duration, display units, and plot arrangement as instructed.
 8. **Choose Hardware.** In the recording bar at the top of the window, check that **Source** is **Hardware**. It is selected for you the first time the firmware is verified. **Simulator (practice)** records simulated data, and its plots say **SIMULATED DATA**.
 9. Select **Start recording**. If it is not available, the checklist in the recording bar says what is missing.
 10. Stop the recording when directed with **Stop recording**, or wait for a timed run to finish.
-11. Check the **Last recording** card. It shows whether the `.bmeg`, `.csv`, and metadata files were saved (✓ or ✗). Use **Show in folder** to open the file in File Explorer, or **Copy path**. Any recording markers are included in the metadata.
+11. Check the **Last recording** card. It shows whether the `.bmeg`, `.csv`, and metadata files were saved (✓ or ✗). Use **Show in folder** to open the file in File Explorer (Finder on a Mac), or **Copy path**. Any recording markers are included in the metadata.
 
 The CSV contains raw counts and applicable derived voltage or engineering-unit columns. The raw BMEG data remain authoritative.
 
@@ -28,6 +28,8 @@ While recording, plot changes are display-only and never change the underlying r
 - **Markers.** When instructed, use **Add marker** (with an optional short label). Each marker appears as a labelled line on the plots.
 
 For pulse oximetry, the board steps the LEDs RED, DARK 1, IR, DARK 2. At the end of each state it records one row with the raw values of every input of the lab (TX and RX in the built-in lab), read while that state's LEDs are still set. In the CSV, `led_state_name` says which state each row belongs to (`RED`, `DARK1`, `IR`, or `DARK2`), so each state has a quarter of the rows. In the live plot, **Show by LED state** draws a signal as four traces, one per state, or as one trace; it changes the display only. The application does not calculate SpO2, heart rate, or other physiological results.
+
+**On a Mac**, quit with **⌘Q** or close the window: a running recording is saved first. Quitting from the Dock, logging out, or shutting down during a recording ends the app at once and leaves an unfinished `.bmeg.part` file. Keep the lid open while recording: a closed MacBook lid puts the Mac to sleep.
 
 If something goes wrong, the message under the recording bar names the problem and usually offers one button for the next step. If that does not help, open **Advanced details** at the bottom of the window and show it to your instructor.
 
