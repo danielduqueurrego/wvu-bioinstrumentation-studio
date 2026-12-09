@@ -5444,6 +5444,27 @@ impl SimulatorIo {
         Ok(())
     }
 
+    /// Queues every batch whose deadline has passed, within the sample
+    /// limit. The firmware samples on absolute deadlines and sends what it
+    /// has taken before its terminal STATUS, so a recording keeps those
+    /// samples even when this thread woke late for them (as on a busy or
+    /// virtualized machine).
+    fn queue_due_batches(&mut self) -> Result<(), SessionError> {
+        let Some(interval) = self.batch_interval else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        while self.next_batch_at <= now
+            && self
+                .sample_limit
+                .is_none_or(|limit| u64::from(self.sample_sequence) < limit)
+        {
+            self.queue_sample_batch()?;
+            self.next_batch_at += interval;
+        }
+        Ok(())
+    }
+
     fn queue_sample_batch(&mut self) -> Result<(), SessionError> {
         if self
             .sample_limit
@@ -5786,8 +5807,15 @@ impl Write for SimulatorIo {
                         self.stop_batches_remaining = self.post_stop_batches;
                         Ok(())
                     } else {
+                        let due = if self.active {
+                            self.queue_due_batches()
+                        } else {
+                            Ok(())
+                        };
                         self.active = false;
-                        self.queue(MessageType::Status, self.status_payload(false))
+                        due.and_then(|()| {
+                            self.queue(MessageType::Status, self.status_payload(false))
+                        })
                     }
                 }
                 _ => Ok(()),
@@ -7038,6 +7066,72 @@ mod tests {
         assert_eq!(terminal.payload[38..42], 0u32.to_le_bytes());
         // One full 1000 us dwell of settle: the simulator keeps perfect time.
         assert_eq!(terminal.payload[42..46], 1_000u32.to_le_bytes());
+    }
+
+    #[test]
+    fn simulator_sends_samples_already_due_before_its_terminal_status() {
+        // A late wake-up (a busy or virtualized machine) must not cost
+        // samples: like the firmware, which samples on absolute deadlines,
+        // the simulator sends every batch already due before its terminal
+        // STATUS, and never more than the timed sample limit.
+        let profile = default_general_profile().unwrap_or_else(|e| panic!("{e}"));
+        let mut simulator = SimulatorIo::new(&profile, RecordingDuration::Timed { seconds: 2 })
+            .unwrap_or_else(|e| panic!("{e}"));
+        let command = |message_type: MessageType, payload: Vec<u8>| {
+            encode_frame(&Frame {
+                message_type,
+                flags: 0,
+                sequence: 0,
+                payload,
+            })
+            .unwrap_or_else(|error| panic!("{error:?}"))
+        };
+        let configure = configure_payload(
+            &profile.profile.acquisition,
+            Some(&reference_capabilities()),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        for frame in [
+            command(MessageType::Configure, configure),
+            command(MessageType::Start, vec![]),
+        ] {
+            simulator
+                .write_all(&frame)
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        simulator.bytes.clear();
+        let limit = simulator
+            .sample_limit
+            .unwrap_or_else(|| panic!("a timed run has a sample limit"));
+        let interval = simulator
+            .batch_interval
+            .unwrap_or_else(|| panic!("no batch interval"));
+        // 25 samples left before the limit, and five batch deadlines passed
+        // while the thread slept: batches of 10, 10 and 5, then STATUS.
+        simulator.sample_sequence = u32::try_from(limit - 25).unwrap_or_else(|e| panic!("{e}"));
+        simulator.next_batch_at = Instant::now()
+            .checked_sub(interval * 5)
+            .unwrap_or_else(|| panic!("clock too close to its origin"));
+        simulator
+            .write_all(&command(MessageType::Stop, vec![]))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let frames = FrameParser::default().push(&simulator.bytes.drain(..).collect::<Vec<_>>());
+        let kinds = frames
+            .iter()
+            .map(|frame| frame.message_type)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            [
+                MessageType::SampleBatch,
+                MessageType::SampleBatch,
+                MessageType::SampleBatch,
+                MessageType::Status
+            ]
+        );
+        assert_eq!(u64::from(simulator.sample_sequence), limit);
+        assert_eq!(frames[3].payload[0], 0);
+        assert!(!simulator.active);
     }
 
     #[test]
